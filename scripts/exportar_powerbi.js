@@ -21,18 +21,27 @@ const EXPORTACIONES = [
     { vista: 'vw_bi_productos', archivo: 'productos.csv' },
     { vista: 'vw_bi_repartidores', archivo: 'repartidores.csv' },
     { vista: 'vw_bi_ventas_diarias', archivo: 'ventas_diarias.csv' },
-    { vista: 'vw_bi_eta', archivo: 'eta_modelo.csv' }
+    { vista: 'vw_bi_eta', archivo: 'eta_modelo.csv' },
+    { vista: 'vw_bi_produccion', archivo: 'produccion.csv' }
 ];
 
-function escapar(valor) {
+function escapar(valor, campo) {
     if (valor === null || valor === undefined) return '';
-    const texto = valor instanceof Date ? valor.toISOString() : String(valor);
+    let texto;
+    if (valor instanceof Date) {
+        const esSoloFecha = campo && Number(campo.dataTypeID) === 1082;
+        texto = esSoloFecha
+            ? valor.toISOString().slice(0, 10)
+            : valor.toISOString();
+    } else {
+        texto = String(valor);
+    }
     return `"${texto.replace(/"/g, '""')}"`;
 }
 
 function aCsv(filas, campos) {
     const encabezado = campos.map((c) => escapar(c.name)).join(',');
-    const lineas = filas.map((fila) => campos.map((c) => escapar(fila[c.name])).join(','));
+    const lineas = filas.map((fila) => campos.map((c) => escapar(fila[c.name], c)).join(','));
     return `\uFEFF${[encabezado, ...lineas].join('\r\n')}\r\n`;
 }
 

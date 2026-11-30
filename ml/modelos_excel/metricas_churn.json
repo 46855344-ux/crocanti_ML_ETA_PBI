@@ -1,0 +1,125 @@
+{
+  "version": "churn_rf_excel_v1",
+  "algoritmo": "RandomForestClassifier",
+  "dataset": "excel_simulacion_ml_v1",
+  "hoja": "ML_Clientes",
+  "features": [
+    "antiguedad_dias",
+    "pedidos_total",
+    "pedidos_entregados",
+    "gasto_total",
+    "ticket_promedio",
+    "zona_NORTE",
+    "zona_OTROS",
+    "zona_SUR",
+    "categoria_Bebidas",
+    "categoria_Combos",
+    "categoria_Pollo",
+    "categoria_Postres",
+    "categoria_SIN_DATO"
+  ],
+  "categoricas": {
+    "zona": [
+      "CENTRO",
+      "NORTE",
+      "OTROS",
+      "SUR"
+    ],
+    "categoria_favorita": [
+      "Adicionales",
+      "Bebidas",
+      "Combos",
+      "Pollo",
+      "Postres",
+      "SIN_DATO"
+    ]
+  },
+  "target": "riesgo_churn",
+  "clase_positiva": "cliente con más de 30 días sin pedido",
+  "hiperparametros": {
+    "n_estimators": 400,
+    "max_depth": 5,
+    "min_samples_leaf": 3,
+    "class_weight": "balanced_subsample",
+    "random_state": 42
+  },
+  "split": {
+    "tipo": "holdout_estratificado_80_20",
+    "semilla": 42,
+    "n_entrenamiento": 336,
+    "n_prueba": 84
+  },
+  "datos": {
+    "filas_leidas": 420,
+    "filas_usadas": 420,
+    "filas_descartadas": 0,
+    "positivos": 55,
+    "negativos": 365
+  },
+  "metricas": {
+    "n_entrenamiento": 336,
+    "n_prueba": 84,
+    "positivos_entrenamiento": 44,
+    "positivos_prueba": 11,
+    "prevalencia": 0.131,
+    "accuracy_mayoria": 0.869,
+    "auc": 0.8593,
+    "accuracy": 0.9167,
+    "precision": 0.7,
+    "recall": 0.6364,
+    "f1": 0.6667,
+    "umbral": 0.5,
+    "matriz_confusion": {
+      "verdaderos_negativos": 70,
+      "falsos_positivos": 3,
+      "falsos_negativos": 4,
+      "verdaderos_positivos": 7
+    }
+  },
+  "validacion_cruzada": {
+    "auc_media": 0.8519,
+    "auc_desviacion": 0.0533,
+    "folds": 5
+  },
+  "auditoria_fuga": {
+    "variable_excluida": "dias_sin_pedido",
+    "motivo": "En este Excel riesgo_churn está definido exactamente como dias_sin_pedido > 30; incluirla daría una regla tautológica.",
+    "accuracy_regla": 1.0,
+    "auc_regla": 1.0,
+    "coincidencia_regla_target": 1.0
+  },
+  "importancia_features": {
+    "antiguedad_dias": 0.0933,
+    "pedidos_total": 0.2237,
+    "pedidos_entregados": 0.1955,
+    "gasto_total": 0.2909,
+    "ticket_promedio": 0.1072,
+    "zona_NORTE": 0.0233,
+    "zona_OTROS": 0.0076,
+    "zona_SUR": 0.0129,
+    "categoria_Bebidas": 0.0119,
+    "categoria_Combos": 0.0002,
+    "categoria_Pollo": 0.0235,
+    "categoria_Postres": 0.0077,
+    "categoria_SIN_DATO": 0.0024
+  },
+  "nota": "Modelo sin la variable de recencia para evitar la regla tautológica. La clase positiva es minoritaria (13 %); el umbral 0.5 prioriza precisión. Ajustar el umbral según el presupuesto de retención.",
+  "entrenado_en": "2026-11-25T16:51:28.455797+00:00",
+  "reproducibilidad": {
+    "comando": "python ml/entrenar_modelos_excel.py",
+    "semilla_global": 42,
+    "excel": {
+      "ruta": "powerbi/datos/Crocanti_Datos_Simulacion_ML.xlsx",
+      "sha256": "2d49c46b3b2373634cf6c28fb76c68932cdbd3c552d3eb2e85e511b144564f85",
+      "tamano_bytes": 2454240
+    },
+    "entorno": {
+      "python": "3.12.10",
+      "numpy": "2.5.5",
+      "scikit_learn": "1.9.1",
+      "openpyxl": "3.1.5",
+      "plataforma": "Windows-11-10.0.22621-SP0"
+    },
+    "nota": "Datos simulados con fines académicos. Las métricas son reproducibles mientras no cambie el Excel ni las versiones."
+  }
+}

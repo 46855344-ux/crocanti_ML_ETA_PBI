@@ -30,7 +30,7 @@ function normalizarRol(rol) {
  */
 function grupoRol(rol) {
     const r = normalizarRol(rol);
-    if (['admin', 'administrador', 'dueno', 'dueño', 'cajero', 'cocina'].includes(r)) {
+    if (['admin', 'administrador', 'dueno', 'dueño', 'cajero', 'cocina', 'cocinero'].includes(r)) {
         return 'admin';
     }
     if (['repartidor', 'delivery'].includes(r)) {

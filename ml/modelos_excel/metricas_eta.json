@@ -1,0 +1,115 @@
+{
+  "version": "eta_rf_excel_v1",
+  "algoritmo": "RandomForestRegressor",
+  "dataset": "excel_simulacion_ml_v1",
+  "hoja": "ML_ETA",
+  "features": [
+    "distancia_km",
+    "carga_cocina",
+    "repartidores_disponibles",
+    "hora_sin",
+    "dia_semana",
+    "es_fin_semana",
+    "cantidad_items",
+    "total",
+    "es_delivery"
+  ],
+  "target": "minutos_entrega",
+  "hiperparametros": {
+    "n_estimators": 60,
+    "max_depth": 7,
+    "min_samples_leaf": 4,
+    "max_features": 1.0,
+    "random_state": 42
+  },
+  "split": {
+    "tipo": "holdout_aleatorio_80_20",
+    "semilla": 42,
+    "n_entrenamiento": 2708,
+    "n_prueba": 678
+  },
+  "datos": {
+    "filas_leidas": 3386,
+    "filas_usadas": 3386,
+    "filas_descartadas": 0,
+    "fecha_min": "2026-08-27",
+    "fecha_max": "2026-11-24",
+    "target_media": 23.6568,
+    "target_desviacion": 7.7785,
+    "target_min": 5.0,
+    "target_max": 55.0
+  },
+  "metricas": {
+    "n_entrenamiento": 2708,
+    "n_prueba": 678,
+    "mae_modelo": 4.6969,
+    "rmse_modelo": 5.8938,
+    "r2_modelo": 0.4297,
+    "mae_modelo_redondeado": 4.6903,
+    "mae_heuristico": 7.0973,
+    "rmse_heuristico": 8.7981,
+    "r2_heuristico": -0.2708,
+    "mejora_mae_porcentaje": 33.8213,
+    "cobertura_intervalo_actual": 0.5575,
+    "ancho_medio_intervalo_actual": 9.4784,
+    "cobertura_intervalo_calibrado": 0.9381,
+    "ancho_medio_intervalo_calibrado": 21.8637,
+    "sigma_residual_oob": 5.9384
+  },
+  "comparacion_modelos": {
+    "RandomForest_elegido": {
+      "mae_media": 4.6789,
+      "mae_desviacion": 0.1053,
+      "folds": 5
+    },
+    "Ridge": {
+      "mae_media": 4.6107,
+      "mae_desviacion": 0.0969,
+      "folds": 5
+    },
+    "HistGradientBoosting": {
+      "mae_media": 4.7437,
+      "mae_desviacion": 0.0702,
+      "folds": 5
+    }
+  },
+  "validacion_temporal": {
+    "metodo": "ultimas_20_por_ciento_fechas",
+    "fecha_corte": "2026-11-07",
+    "n_entrenamiento": 2701,
+    "n_prueba": 685,
+    "mae": 4.6195,
+    "rmse": 5.9681,
+    "r2": 0.3968
+  },
+  "importancia_features": {
+    "distancia_km": 0.4635,
+    "carga_cocina": 0.1639,
+    "repartidores_disponibles": 0.0539,
+    "hora_sin": 0.0255,
+    "dia_semana": 0.0251,
+    "es_fin_semana": 0.0047,
+    "cantidad_items": 0.2002,
+    "total": 0.0617,
+    "es_delivery": 0.0015
+  },
+  "nota": "El R2 es moderado porque minutos_entrega contiene ruido operativo irreducible. El modelo supera claramente a la heurística, pero el intervalo actual del backend (solo dispersión de árboles) queda subcalibrado; el intervalo calibrado usa sigma residual OOB.",
+  "entrenado_en": "2026-11-25T16:51:16.290912+00:00",
+  "reproducibilidad": {
+    "comando": "python ml/entrenar_modelos_excel.py",
+    "semilla_global": 42,
+    "excel": {
+      "ruta": "powerbi/datos/Crocanti_Datos_Simulacion_ML.xlsx",
+      "sha256": "2d49c46b3b2373634cf6c28fb76c68932cdbd3c552d3eb2e85e511b144564f85",
+      "tamano_bytes": 2454240
+    },
+    "entorno": {
+      "python": "3.12.10",
+      "numpy": "2.5.5",
+      "scikit_learn": "1.9.1",
+      "openpyxl": "3.1.5",
+      "plataforma": "Windows-11-10.0.22621-SP0"
+    },
+    "nota": "Datos simulados con fines académicos. Las métricas son reproducibles mientras no cambie el Excel ni las versiones."
+  }
+}

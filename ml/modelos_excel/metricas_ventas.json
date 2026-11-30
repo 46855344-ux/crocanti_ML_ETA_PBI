@@ -1,0 +1,123 @@
+{
+  "version": "ventas_rf_excel_v1",
+  "algoritmo": "RandomForestRegressor",
+  "dataset": "excel_simulacion_ml_v1",
+  "hoja": "ML_Ventas",
+  "features": [
+    "mes",
+    "es_fin_semana",
+    "dia_1",
+    "dia_2",
+    "dia_3",
+    "dia_4",
+    "dia_5",
+    "dia_6",
+    "ventas_ayer",
+    "pedidos_ayer",
+    "ticket_ayer",
+    "ventas_prom_7d",
+    "ventas_mismo_dia_semana_pasada"
+  ],
+  "target": "ventas",
+  "momento_prediccion": "Inicio del día D: solo usa calendario y ventas/pedidos hasta D-1.",
+  "hiperparametros": {
+    "n_estimators": 300,
+    "max_depth": 5,
+    "min_samples_leaf": 5,
+    "random_state": 42
+  },
+  "split": {
+    "tipo": "temporal_ultimos_20_por_ciento_dias",
+    "fecha_corte": "2026-11-06",
+    "n_entrenamiento": 71,
+    "n_prueba": 18,
+    "dias_entrenamiento": 71,
+    "dias_prueba": 18
+  },
+  "datos": {
+    "filas_leidas": 90,
+    "filas_usadas": 89,
+    "filas_descartadas": 0,
+    "fecha_min": "2026-08-27",
+    "fecha_max": "2026-11-23",
+    "ultima_fecha_excluida": "2026-11-24",
+    "motivo_exclusion": "Último día incompleto: el Excel se generó a las 20:00.",
+    "target_media": 1328.9049,
+    "target_desviacion": 285.7849,
+    "target_min": 862.3,
+    "target_max": 2380.53
+  },
+  "metricas": {
+    "n_entrenamiento": 71,
+    "n_prueba": 18,
+    "mae_modelo": 149.1669,
+    "rmse_modelo": 217.9341,
+    "r2_modelo": 0.613,
+    "mape_modelo": 9.5962,
+    "mejor_baseline": "mismo_dia_semana_pasada",
+    "mae_mejor_baseline": 248.2978,
+    "rmse_mejor_baseline": 340.1429,
+    "r2_mejor_baseline": 0.0572,
+    "mape_mejor_baseline": 16.9494,
+    "mejora_mae_porcentaje": 39.9242
+  },
+  "baselines": {
+    "ventas_ayer": {
+      "mae": 280.0689,
+      "rmse": 403.961,
+      "r2": -0.3298,
+      "mape": 20.1123
+    },
+    "ventas_prom_7d": {
+      "mae": 298.619,
+      "rmse": 371.1405,
+      "r2": -0.1225,
+      "mape": 21.0703
+    },
+    "mismo_dia_semana_pasada": {
+      "mae": 248.2978,
+      "rmse": 340.1429,
+      "r2": 0.0572,
+      "mape": 16.9494
+    }
+  },
+  "validacion_cruzada": {
+    "mae_media": 162.9407,
+    "mae_desviacion": 7.5473,
+    "folds": 3
+  },
+  "importancia_features": {
+    "mes": 0.0302,
+    "es_fin_semana": 0.7458,
+    "dia_1": 0.0013,
+    "dia_2": 0.001,
+    "dia_3": 0.0003,
+    "dia_4": 0.0041,
+    "dia_5": 0.0004,
+    "dia_6": 0.003,
+    "ventas_ayer": 0.0503,
+    "pedidos_ayer": 0.0252,
+    "ticket_ayer": 0.0345,
+    "ventas_prom_7d": 0.0391,
+    "ventas_mismo_dia_semana_pasada": 0.0648
+  },
+  "nota": "Modelo de pronóstico, no de explicación: excluye pedidos, ticket y merma del mismo día porque no se conocen al inicio de la jornada. Los lags se recalculan solo con días previos. La mejora se mide contra el mejor baseline (lag 7).",
+  "entrenado_en": "2026-11-25T16:51:22.660962+00:00",
+  "reproducibilidad": {
+    "comando": "python ml/entrenar_modelos_excel.py",
+    "semilla_global": 42,
+    "excel": {
+      "ruta": "powerbi/datos/Crocanti_Datos_Simulacion_ML.xlsx",
+      "sha256": "2d49c46b3b2373634cf6c28fb76c68932cdbd3c552d3eb2e85e511b144564f85",
+      "tamano_bytes": 2454240
+    },
+    "entorno": {
+      "python": "3.12.10",
+      "numpy": "2.5.5",
+      "scikit_learn": "1.9.1",
+      "openpyxl": "3.1.5",
+      "plataforma": "Windows-11-10.0.22621-SP0"
+    },
+    "nota": "Datos simulados con fines académicos. Las métricas son reproducibles mientras no cambie el Excel ni las versiones."
+  }
+}

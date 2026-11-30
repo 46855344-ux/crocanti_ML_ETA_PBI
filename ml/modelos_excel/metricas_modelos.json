@@ -1,0 +1,932 @@
+{
+  "version": "modelos_excel_v2",
+  "generado_en": "2026-11-25T16:52:16.460062+00:00",
+  "dataset": "excel_simulacion_ml_v1",
+  "reproducibilidad": {
+    "comando": "python ml/entrenar_modelos_excel.py",
+    "semilla_global": 42,
+    "excel": {
+      "ruta": "powerbi/datos/Crocanti_Datos_Simulacion_ML.xlsx",
+      "sha256": "2d49c46b3b2373634cf6c28fb76c68932cdbd3c552d3eb2e85e511b144564f85",
+      "tamano_bytes": 2454240
+    },
+    "entorno": {
+      "python": "3.12.10",
+      "numpy": "2.5.5",
+      "scikit_learn": "1.9.1",
+      "openpyxl": "3.1.5",
+      "plataforma": "Windows-11-10.0.22621-SP0"
+    },
+    "nota": "Datos simulados con fines académicos. Las métricas son reproducibles mientras no cambie el Excel ni las versiones."
+  },
+  "resumen": {
+    "eta": {
+      "modelo": "eta_rf_excel_v1",
+      "algoritmo": "RandomForestRegressor",
+      "mae": 4.6969,
+      "rmse": 5.8938,
+      "r2": 0.4297,
+      "baseline": "heuristico",
+      "baseline_mae": 7.0973,
+      "mejora_mae_porcentaje": 33.8213
+    },
+    "demanda": {
+      "modelo": "demanda_poisson_excel_v1",
+      "algoritmo": "PoissonRegressor",
+      "mae": 2.7112,
+      "rmse": 3.4393,
+      "r2": 0.3749,
+      "baseline": "esperado",
+      "baseline_mae": 3.0278,
+      "mejora_mae_porcentaje": 10.4564
+    },
+    "ventas": {
+      "modelo": "ventas_rf_excel_v1",
+      "algoritmo": "RandomForestRegressor",
+      "mae": 149.1669,
+      "rmse": 217.9341,
+      "r2": 0.613,
+      "baseline": "mismo_dia_semana_pasada",
+      "baseline_mae": 248.2978,
+      "mejora_mae_porcentaje": 39.9242
+    },
+    "churn": {
+      "modelo": "churn_rf_excel_v1",
+      "algoritmo": "RandomForestClassifier",
+      "metrica_principal": "auc",
+      "auc": 0.8593,
+      "accuracy": 0.9167,
+      "f1": 0.6667,
+      "baseline_accuracy_mayoria": 0.869
+    },
+    "credito_aprobado": {
+      "modelo": "credito_logit_aprobado_excel_v1",
+      "algoritmo": "LogisticRegression",
+      "metrica_principal": "auc",
+      "auc": 0.9536,
+      "accuracy": 0.8542,
+      "f1": 0.8293
+    },
+    "credito_mora": {
+      "modelo": "credito_rf_mora_excel_v1",
+      "algoritmo": "RandomForestClassifier",
+      "metrica_principal": "auc_oof",
+      "auc": 0.6374,
+      "accuracy": 0.697,
+      "f1": 0.2105
+    }
+  },
+  "eta": {
+    "version": "eta_rf_excel_v1",
+    "algoritmo": "RandomForestRegressor",
+    "dataset": "excel_simulacion_ml_v1",
+    "hoja": "ML_ETA",
+    "features": [
+      "distancia_km",
+      "carga_cocina",
+      "repartidores_disponibles",
+      "hora_sin",
+      "dia_semana",
+      "es_fin_semana",
+      "cantidad_items",
+      "total",
+      "es_delivery"
+    ],
+    "target": "minutos_entrega",
+    "hiperparametros": {
+      "n_estimators": 60,
+      "max_depth": 7,
+      "min_samples_leaf": 4,
+      "max_features": 1.0,
+      "random_state": 42
+    },
+    "split": {
+      "tipo": "holdout_aleatorio_80_20",
+      "semilla": 42,
+      "n_entrenamiento": 2708,
+      "n_prueba": 678
+    },
+    "datos": {
+      "filas_leidas": 3386,
+      "filas_usadas": 3386,
+      "filas_descartadas": 0,
+      "fecha_min": "2026-08-27",
+      "fecha_max": "2026-11-24",
+      "target_media": 23.6568,
+      "target_desviacion": 7.7785,
+      "target_min": 5.0,
+      "target_max": 55.0
+    },
+    "metricas": {
+      "n_entrenamiento": 2708,
+      "n_prueba": 678,
+      "mae_modelo": 4.6969,
+      "rmse_modelo": 5.8938,
+      "r2_modelo": 0.4297,
+      "mae_modelo_redondeado": 4.6903,
+      "mae_heuristico": 7.0973,
+      "rmse_heuristico": 8.7981,
+      "r2_heuristico": -0.2708,
+      "mejora_mae_porcentaje": 33.8213,
+      "cobertura_intervalo_actual": 0.5575,
+      "ancho_medio_intervalo_actual": 9.4784,
+      "cobertura_intervalo_calibrado": 0.9381,
+      "ancho_medio_intervalo_calibrado": 21.8637,
+      "sigma_residual_oob": 5.9384
+    },
+    "comparacion_modelos": {
+      "RandomForest_elegido": {
+        "mae_media": 4.6789,
+        "mae_desviacion": 0.1053,
+        "folds": 5
+      },
+      "Ridge": {
+        "mae_media": 4.6107,
+        "mae_desviacion": 0.0969,
+        "folds": 5
+      },
+      "HistGradientBoosting": {
+        "mae_media": 4.7437,
+        "mae_desviacion": 0.0702,
+        "folds": 5
+      }
+    },
+    "validacion_temporal": {
+      "metodo": "ultimas_20_por_ciento_fechas",
+      "fecha_corte": "2026-11-07",
+      "n_entrenamiento": 2701,
+      "n_prueba": 685,
+      "mae": 4.6195,
+      "rmse": 5.9681,
+      "r2": 0.3968
+    },
+    "importancia_features": {
+      "distancia_km": 0.4635,
+      "carga_cocina": 0.1639,
+      "repartidores_disponibles": 0.0539,
+      "hora_sin": 0.0255,
+      "dia_semana": 0.0251,
+      "es_fin_semana": 0.0047,
+      "cantidad_items": 0.2002,
+      "total": 0.0617,
+      "es_delivery": 0.0015
+    },
+    "nota": "El R2 es moderado porque minutos_entrega contiene ruido operativo irreducible. El modelo supera claramente a la heurística, pero el intervalo actual del backend (solo dispersión de árboles) queda subcalibrado; el intervalo calibrado usa sigma residual OOB.",
+    "entrenado_en": "2026-11-25T16:51:16.290912+00:00",
+    "reproducibilidad": {
+      "comando": "python ml/entrenar_modelos_excel.py",
+      "semilla_global": 42,
+      "excel": {
+        "ruta": "powerbi/datos/Crocanti_Datos_Simulacion_ML.xlsx",
+        "sha256": "2d49c46b3b2373634cf6c28fb76c68932cdbd3c552d3eb2e85e511b144564f85",
+        "tamano_bytes": 2454240
+      },
+      "entorno": {
+        "python": "3.12.10",
+        "numpy": "2.5.5",
+        "scikit_learn": "1.9.1",
+        "openpyxl": "3.1.5",
+        "plataforma": "Windows-11-10.0.22621-SP0"
+      },
+      "nota": "Datos simulados con fines académicos. Las métricas son reproducibles mientras no cambie el Excel ni las versiones."
+    }
+  },
+  "demanda": {
+    "version": "demanda_poisson_excel_v1",
+    "algoritmo": "PoissonRegressor",
+    "dataset": "excel_simulacion_ml_v1",
+    "hoja": "ML_Demanda",
+    "features": [
+      "esperado",
+      "minimo",
+      "maximo",
+      "vendido_ayer_misma_franja",
+      "promedio_7d_misma_franja",
+      "es_fin_semana",
+      "franja_13-15",
+      "franja_15-17",
+      "franja_17-19",
+      "franja_19-21",
+      "franja_21-23",
+      "dia_1",
+      "dia_2",
+      "dia_3",
+      "dia_4",
+      "dia_5",
+      "dia_6"
+    ],
+    "features_numericas": [
+      "esperado",
+      "minimo",
+      "maximo",
+      "vendido_ayer_misma_franja",
+      "promedio_7d_misma_franja",
+      "es_fin_semana"
+    ],
+    "categoricas": {
+      "franja": [
+        "11-13",
+        "13-15",
+        "15-17",
+        "17-19",
+        "19-21",
+        "21-23"
+      ],
+      "dia_semana": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ]
+    },
+    "target": "vendido",
+    "hiperparametros": {
+      "alpha": 1.0,
+      "max_iter": 1000,
+      "encoding": "one-hot con primera categoría como referencia"
+    },
+    "split": {
+      "tipo": "temporal_ultimas_20_por_ciento_fechas",
+      "fecha_corte": "2026-11-06",
+      "n_entrenamiento": 426,
+      "n_prueba": 108,
+      "dias_entrenamiento": 71,
+      "dias_prueba": 18
+    },
+    "datos": {
+      "filas_leidas": 540,
+      "filas_usadas": 534,
+      "filas_descartadas": 0,
+      "fecha_min": "2026-08-27",
+      "fecha_max": "2026-11-23",
+      "ultima_fecha_excluida": "2026-11-24",
+      "motivo_exclusion": "Último día incompleto: el Excel se generó a las 20:00.",
+      "target_media": 6.9157,
+      "target_desviacion": 3.9749,
+      "target_min": 0.0,
+      "target_max": 20.0
+    },
+    "metricas": {
+      "n_entrenamiento": 426,
+      "n_prueba": 108,
+      "mae_modelo": 2.7112,
+      "rmse_modelo": 3.4393,
+      "r2_modelo": 0.3749,
+      "mae_modelo_redondeado": 2.6852,
+      "mae_baseline_esperado": 3.0278,
+      "rmse_baseline_esperado": 3.879,
+      "r2_baseline_esperado": 0.2049,
+      "mae_baseline_promedio_7d": 3.0294,
+      "mae_baseline_ayer": 3.7407,
+      "mejora_mae_porcentaje": 10.4564
+    },
+    "comparacion_alphas": {
+      "0.01": {
+        "mae_media": 2.5654,
+        "mae_desviacion": 0.4864,
+        "folds": 5
+      },
+      "0.1": {
+        "mae_media": 2.5166,
+        "mae_desviacion": 0.4064,
+        "folds": 5
+      },
+      "1.0": {
+        "mae_media": 2.417,
+        "mae_desviacion": 0.2474,
+        "folds": 5
+      },
+      "3.0": {
+        "mae_media": 2.4174,
+        "mae_desviacion": 0.2131,
+        "folds": 5
+      }
+    },
+    "comparacion_modelos": {
+      "Poisson_elegido": {
+        "mae_media": 2.417,
+        "mae_desviacion": 0.2474,
+        "folds": 5
+      },
+      "Ridge": {
+        "mae_media": 2.5373,
+        "mae_desviacion": 0.4097,
+        "folds": 5
+      }
+    },
+    "coeficientes": {
+      "esperado": 0.047,
+      "minimo": 0.0294,
+      "maximo": 0.0487,
+      "vendido_ayer_misma_franja": 0.0419,
+      "promedio_7d_misma_franja": -0.009,
+      "es_fin_semana": 0.0723,
+      "franja_13-15": 0.0319,
+      "franja_15-17": -0.0834,
+      "franja_17-19": 0.0604,
+      "franja_19-21": 0.0526,
+      "franja_21-23": -0.1946,
+      "dia_1": -0.0285,
+      "dia_2": -0.0117,
+      "dia_3": -0.0061,
+      "dia_4": -0.0248,
+      "dia_5": -0.0214,
+      "dia_6": 0.0035
+    },
+    "nota": "El split es temporal para no evaluar con días ya vistos y se excluye el último día parcial. La heurística 'esperado' es una línea base fuerte; el modelo la mejora moderadamente. Predicciones negativas se recortan a 0.",
+    "entrenado_en": "2026-11-25T16:51:19.907769+00:00",
+    "reproducibilidad": {
+      "comando": "python ml/entrenar_modelos_excel.py",
+      "semilla_global": 42,
+      "excel": {
+        "ruta": "powerbi/datos/Crocanti_Datos_Simulacion_ML.xlsx",
+        "sha256": "2d49c46b3b2373634cf6c28fb76c68932cdbd3c552d3eb2e85e511b144564f85",
+        "tamano_bytes": 2454240
+      },
+      "entorno": {
+        "python": "3.12.10",
+        "numpy": "2.5.5",
+        "scikit_learn": "1.9.1",
+        "openpyxl": "3.1.5",
+        "plataforma": "Windows-11-10.0.22621-SP0"
+      },
+      "nota": "Datos simulados con fines académicos. Las métricas son reproducibles mientras no cambie el Excel ni las versiones."
+    }
+  },
+  "ventas": {
+    "version": "ventas_rf_excel_v1",
+    "algoritmo": "RandomForestRegressor",
+    "dataset": "excel_simulacion_ml_v1",
+    "hoja": "ML_Ventas",
+    "features": [
+      "mes",
+      "es_fin_semana",
+      "dia_1",
+      "dia_2",
+      "dia_3",
+      "dia_4",
+      "dia_5",
+      "dia_6",
+      "ventas_ayer",
+      "pedidos_ayer",
+      "ticket_ayer",
+      "ventas_prom_7d",
+      "ventas_mismo_dia_semana_pasada"
+    ],
+    "target": "ventas",
+    "momento_prediccion": "Inicio del día D: solo usa calendario y ventas/pedidos hasta D-1.",
+    "hiperparametros": {
+      "n_estimators": 300,
+      "max_depth": 5,
+      "min_samples_leaf": 5,
+      "random_state": 42
+    },
+    "split": {
+      "tipo": "temporal_ultimos_20_por_ciento_dias",
+      "fecha_corte": "2026-11-06",
+      "n_entrenamiento": 71,
+      "n_prueba": 18,
+      "dias_entrenamiento": 71,
+      "dias_prueba": 18
+    },
+    "datos": {
+      "filas_leidas": 90,
+      "filas_usadas": 89,
+      "filas_descartadas": 0,
+      "fecha_min": "2026-08-27",
+      "fecha_max": "2026-11-23",
+      "ultima_fecha_excluida": "2026-11-24",
+      "motivo_exclusion": "Último día incompleto: el Excel se generó a las 20:00.",
+      "target_media": 1328.9049,
+      "target_desviacion": 285.7849,
+      "target_min": 862.3,
+      "target_max": 2380.53
+    },
+    "metricas": {
+      "n_entrenamiento": 71,
+      "n_prueba": 18,
+      "mae_modelo": 149.1669,
+      "rmse_modelo": 217.9341,
+      "r2_modelo": 0.613,
+      "mape_modelo": 9.5962,
+      "mejor_baseline": "mismo_dia_semana_pasada",
+      "mae_mejor_baseline": 248.2978,
+      "rmse_mejor_baseline": 340.1429,
+      "r2_mejor_baseline": 0.0572,
+      "mape_mejor_baseline": 16.9494,
+      "mejora_mae_porcentaje": 39.9242
+    },
+    "baselines": {
+      "ventas_ayer": {
+        "mae": 280.0689,
+        "rmse": 403.961,
+        "r2": -0.3298,
+        "mape": 20.1123
+      },
+      "ventas_prom_7d": {
+        "mae": 298.619,
+        "rmse": 371.1405,
+        "r2": -0.1225,
+        "mape": 21.0703
+      },
+      "mismo_dia_semana_pasada": {
+        "mae": 248.2978,
+        "rmse": 340.1429,
+        "r2": 0.0572,
+        "mape": 16.9494
+      }
+    },
+    "validacion_cruzada": {
+      "mae_media": 162.9407,
+      "mae_desviacion": 7.5473,
+      "folds": 3
+    },
+    "importancia_features": {
+      "mes": 0.0302,
+      "es_fin_semana": 0.7458,
+      "dia_1": 0.0013,
+      "dia_2": 0.001,
+      "dia_3": 0.0003,
+      "dia_4": 0.0041,
+      "dia_5": 0.0004,
+      "dia_6": 0.003,
+      "ventas_ayer": 0.0503,
+      "pedidos_ayer": 0.0252,
+      "ticket_ayer": 0.0345,
+      "ventas_prom_7d": 0.0391,
+      "ventas_mismo_dia_semana_pasada": 0.0648
+    },
+    "nota": "Modelo de pronóstico, no de explicación: excluye pedidos, ticket y merma del mismo día porque no se conocen al inicio de la jornada. Los lags se recalculan solo con días previos. La mejora se mide contra el mejor baseline (lag 7).",
+    "entrenado_en": "2026-11-25T16:51:22.660962+00:00",
+    "reproducibilidad": {
+      "comando": "python ml/entrenar_modelos_excel.py",
+      "semilla_global": 42,
+      "excel": {
+        "ruta": "powerbi/datos/Crocanti_Datos_Simulacion_ML.xlsx",
+        "sha256": "2d49c46b3b2373634cf6c28fb76c68932cdbd3c552d3eb2e85e511b144564f85",
+        "tamano_bytes": 2454240
+      },
+      "entorno": {
+        "python": "3.12.10",
+        "numpy": "2.5.5",
+        "scikit_learn": "1.9.1",
+        "openpyxl": "3.1.5",
+        "plataforma": "Windows-11-10.0.22621-SP0"
+      },
+      "nota": "Datos simulados con fines académicos. Las métricas son reproducibles mientras no cambie el Excel ni las versiones."
+    }
+  },
+  "churn": {
+    "version": "churn_rf_excel_v1",
+    "algoritmo": "RandomForestClassifier",
+    "dataset": "excel_simulacion_ml_v1",
+    "hoja": "ML_Clientes",
+    "features": [
+      "antiguedad_dias",
+      "pedidos_total",
+      "pedidos_entregados",
+      "gasto_total",
+      "ticket_promedio",
+      "zona_NORTE",
+      "zona_OTROS",
+      "zona_SUR",
+      "categoria_Bebidas",
+      "categoria_Combos",
+      "categoria_Pollo",
+      "categoria_Postres",
+      "categoria_SIN_DATO"
+    ],
+    "categoricas": {
+      "zona": [
+        "CENTRO",
+        "NORTE",
+        "OTROS",
+        "SUR"
+      ],
+      "categoria_favorita": [
+        "Adicionales",
+        "Bebidas",
+        "Combos",
+        "Pollo",
+        "Postres",
+        "SIN_DATO"
+      ]
+    },
+    "target": "riesgo_churn",
+    "clase_positiva": "cliente con más de 30 días sin pedido",
+    "hiperparametros": {
+      "n_estimators": 400,
+      "max_depth": 5,
+      "min_samples_leaf": 3,
+      "class_weight": "balanced_subsample",
+      "random_state": 42
+    },
+    "split": {
+      "tipo": "holdout_estratificado_80_20",
+      "semilla": 42,
+      "n_entrenamiento": 336,
+      "n_prueba": 84
+    },
+    "datos": {
+      "filas_leidas": 420,
+      "filas_usadas": 420,
+      "filas_descartadas": 0,
+      "positivos": 55,
+      "negativos": 365
+    },
+    "metricas": {
+      "n_entrenamiento": 336,
+      "n_prueba": 84,
+      "positivos_entrenamiento": 44,
+      "positivos_prueba": 11,
+      "prevalencia": 0.131,
+      "accuracy_mayoria": 0.869,
+      "auc": 0.8593,
+      "accuracy": 0.9167,
+      "precision": 0.7,
+      "recall": 0.6364,
+      "f1": 0.6667,
+      "umbral": 0.5,
+      "matriz_confusion": {
+        "verdaderos_negativos": 70,
+        "falsos_positivos": 3,
+        "falsos_negativos": 4,
+        "verdaderos_positivos": 7
+      }
+    },
+    "validacion_cruzada": {
+      "auc_media": 0.8519,
+      "auc_desviacion": 0.0533,
+      "folds": 5
+    },
+    "auditoria_fuga": {
+      "variable_excluida": "dias_sin_pedido",
+      "motivo": "En este Excel riesgo_churn está definido exactamente como dias_sin_pedido > 30; incluirla daría una regla tautológica.",
+      "accuracy_regla": 1.0,
+      "auc_regla": 1.0,
+      "coincidencia_regla_target": 1.0
+    },
+    "importancia_features": {
+      "antiguedad_dias": 0.0933,
+      "pedidos_total": 0.2237,
+      "pedidos_entregados": 0.1955,
+      "gasto_total": 0.2909,
+      "ticket_promedio": 0.1072,
+      "zona_NORTE": 0.0233,
+      "zona_OTROS": 0.0076,
+      "zona_SUR": 0.0129,
+      "categoria_Bebidas": 0.0119,
+      "categoria_Combos": 0.0002,
+      "categoria_Pollo": 0.0235,
+      "categoria_Postres": 0.0077,
+      "categoria_SIN_DATO": 0.0024
+    },
+    "nota": "Modelo sin la variable de recencia para evitar la regla tautológica. La clase positiva es minoritaria (13 %); el umbral 0.5 prioriza precisión. Ajustar el umbral según el presupuesto de retención.",
+    "entrenado_en": "2026-11-25T16:51:28.455797+00:00",
+    "reproducibilidad": {
+      "comando": "python ml/entrenar_modelos_excel.py",
+      "semilla_global": 42,
+      "excel": {
+        "ruta": "powerbi/datos/Crocanti_Datos_Simulacion_ML.xlsx",
+        "sha256": "2d49c46b3b2373634cf6c28fb76c68932cdbd3c552d3eb2e85e511b144564f85",
+        "tamano_bytes": 2454240
+      },
+      "entorno": {
+        "python": "3.12.10",
+        "numpy": "2.5.5",
+        "scikit_learn": "1.9.1",
+        "openpyxl": "3.1.5",
+        "plataforma": "Windows-11-10.0.22621-SP0"
+      },
+      "nota": "Datos simulados con fines académicos. Las métricas son reproducibles mientras no cambie el Excel ni las versiones."
+    }
+  },
+  "credito": {
+    "version": "credito_excel_v1",
+    "dataset": "excel_simulacion_ml_v1",
+    "entrenado_en": "2026-11-25T16:51:44.091624+00:00",
+    "reproducibilidad": {
+      "comando": "python ml/entrenar_modelos_excel.py",
+      "semilla_global": 42,
+      "excel": {
+        "ruta": "powerbi/datos/Crocanti_Datos_Simulacion_ML.xlsx",
+        "sha256": "2d49c46b3b2373634cf6c28fb76c68932cdbd3c552d3eb2e85e511b144564f85",
+        "tamano_bytes": 2454240
+      },
+      "entorno": {
+        "python": "3.12.10",
+        "numpy": "2.5.5",
+        "scikit_learn": "1.9.1",
+        "openpyxl": "3.1.5",
+        "plataforma": "Windows-11-10.0.22621-SP0"
+      },
+      "nota": "Datos simulados con fines académicos. Las métricas son reproducibles mientras no cambie el Excel ni las versiones."
+    },
+    "aprobado": {
+      "version": "credito_logit_aprobado_excel_v1",
+      "algoritmo": "LogisticRegression",
+      "dataset": "excel_simulacion_ml_v1",
+      "hoja": "ML_Credito",
+      "features": [
+        "antiguedad_dias",
+        "pedidos_12m",
+        "ventas_12m",
+        "ticket_promedio",
+        "dias_sin_pedido",
+        "monto_solicitado",
+        "plazo_meses",
+        "tasa_anual",
+        "cuota_mensual",
+        "ingreso_mensual_estimado",
+        "ratio_cuota_ingreso",
+        "score_historial",
+        "score_buro",
+        "garantia",
+        "documentos_completos",
+        "finalidad_Capital de trabajo",
+        "finalidad_Compra de insumos",
+        "finalidad_Equipo de cocina",
+        "finalidad_Moto de reparto",
+        "finalidad_Segunda freidora"
+      ],
+      "categoricas": {
+        "finalidad": [
+          "Ampliación de local",
+          "Capital de trabajo",
+          "Compra de insumos",
+          "Equipo de cocina",
+          "Moto de reparto",
+          "Segunda freidora"
+        ]
+      },
+      "target": "aprobado",
+      "clase_positiva": "solicitud aprobada",
+      "hiperparametros": {
+        "class_weight": "balanced",
+        "max_iter": 3000,
+        "random_state": 42
+      },
+      "split": {
+        "tipo": "holdout_estratificado_80_20",
+        "semilla": 42,
+        "n_entrenamiento": 192,
+        "n_prueba": 48
+      },
+      "datos": {
+        "filas_leidas": 240,
+        "filas_usadas": 240,
+        "filas_descartadas": 0,
+        "aprobados": 99,
+        "no_aprobados": 141
+      },
+      "metricas": {
+        "n_entrenamiento": 192,
+        "n_prueba": 48,
+        "positivos_entrenamiento": 79,
+        "positivos_prueba": 20,
+        "prevalencia": 0.4125,
+        "accuracy_mayoria": 0.5875,
+        "auc": 0.9536,
+        "accuracy": 0.8542,
+        "precision": 0.8095,
+        "recall": 0.85,
+        "f1": 0.8293,
+        "umbral": 0.5,
+        "matriz_confusion": {
+          "verdaderos_negativos": 24,
+          "falsos_positivos": 4,
+          "falsos_negativos": 3,
+          "verdaderos_positivos": 17
+        }
+      },
+      "comparacion_modelos": {
+        "LogisticRegression_elegida": {
+          "auc_media": 0.9472,
+          "auc_desviacion": 0.0176,
+          "folds": 5
+        },
+        "RandomForest": {
+          "auc_media": 0.9478,
+          "auc_desviacion": 0.019,
+          "folds": 5
+        },
+        "HistGradientBoosting": {
+          "auc_media": 0.9422,
+          "auc_desviacion": 0.0303,
+          "folds": 5
+        }
+      },
+      "coeficientes": {
+        "antiguedad_dias": 0.5526,
+        "pedidos_12m": 0.0606,
+        "ventas_12m": 0.1885,
+        "ticket_promedio": 0.0235,
+        "dias_sin_pedido": -0.6817,
+        "monto_solicitado": -0.0104,
+        "plazo_meses": -0.0476,
+        "tasa_anual": 0.2175,
+        "cuota_mensual": -0.7643,
+        "ingreso_mensual_estimado": 0.8877,
+        "ratio_cuota_ingreso": -1.1437,
+        "score_historial": 2.5522,
+        "score_buro": 0.7439,
+        "garantia": 0.0464,
+        "documentos_completos": -0.5704,
+        "finalidad_Capital de trabajo": 0.227,
+        "finalidad_Compra de insumos": 0.4116,
+        "finalidad_Equipo de cocina": 0.379,
+        "finalidad_Moto de reparto": 0.7635,
+        "finalidad_Segunda freidora": -0.0128
+      },
+      "auditoria_fuga": {
+        "variables_excluidas": [
+          "estado",
+          "mora_30d"
+        ],
+        "motivo": "estado define directamente aprobado; mora_30d solo existe después de aprobar la solicitud."
+      },
+      "nota": "Modelo tipo scorecard. El AUC es alto porque el Excel construye aprobado a partir de score_historial y ratio_cuota_ingreso con ruido. No usar como decisión crediticia real.",
+      "entrenado_en": "2026-11-25T16:51:44.091624+00:00",
+      "reproducibilidad": {
+        "comando": "python ml/entrenar_modelos_excel.py",
+        "semilla_global": 42,
+        "excel": {
+          "ruta": "powerbi/datos/Crocanti_Datos_Simulacion_ML.xlsx",
+          "sha256": "2d49c46b3b2373634cf6c28fb76c68932cdbd3c552d3eb2e85e511b144564f85",
+          "tamano_bytes": 2454240
+        },
+        "entorno": {
+          "python": "3.12.10",
+          "numpy": "2.5.5",
+          "scikit_learn": "1.9.1",
+          "openpyxl": "3.1.5",
+          "plataforma": "Windows-11-10.0.22621-SP0"
+        },
+        "nota": "Datos simulados con fines académicos. Las métricas son reproducibles mientras no cambie el Excel ni las versiones."
+      }
+    },
+    "mora": {
+      "version": "credito_rf_mora_excel_v1",
+      "algoritmo": "RandomForestClassifier",
+      "dataset": "excel_simulacion_ml_v1",
+      "hoja": "ML_Credito",
+      "features": [
+        "antiguedad_dias",
+        "pedidos_12m",
+        "ventas_12m",
+        "ticket_promedio",
+        "dias_sin_pedido",
+        "monto_solicitado",
+        "plazo_meses",
+        "tasa_anual",
+        "cuota_mensual",
+        "ingreso_mensual_estimado",
+        "ratio_cuota_ingreso",
+        "score_historial",
+        "score_buro",
+        "garantia",
+        "documentos_completos",
+        "finalidad_Capital de trabajo",
+        "finalidad_Compra de insumos",
+        "finalidad_Equipo de cocina",
+        "finalidad_Moto de reparto",
+        "finalidad_Segunda freidora"
+      ],
+      "categoricas": {
+        "finalidad": [
+          "Ampliación de local",
+          "Capital de trabajo",
+          "Compra de insumos",
+          "Equipo de cocina",
+          "Moto de reparto",
+          "Segunda freidora"
+        ]
+      },
+      "target": "mora_30d",
+      "clase_positiva": "mora mayor a 30 días",
+      "hiperparametros": {
+        "n_estimators": 400,
+        "max_depth": 3,
+        "min_samples_leaf": 4,
+        "class_weight": "balanced_subsample",
+        "random_state": 42
+      },
+      "split": {
+        "tipo": "validacion_cruzada_estratificada_5fold",
+        "semilla": 42,
+        "n_total": 99
+      },
+      "datos": {
+        "filas_leidas": 240,
+        "solicitudes_aprobadas": 99,
+        "filas_descartadas": 0,
+        "mora_positiva": 21,
+        "mora_negativa": 78
+      },
+      "metricas": {
+        "n_total": 99,
+        "positivos": 21,
+        "negativos": 78,
+        "prevalencia": 0.2121,
+        "accuracy_mayoria": 0.7879,
+        "auc": 0.6374,
+        "accuracy": 0.697,
+        "precision": 0.2353,
+        "recall": 0.1905,
+        "f1": 0.2105,
+        "umbral": 0.5,
+        "matriz_confusion": {
+          "verdaderos_negativos": 65,
+          "falsos_positivos": 13,
+          "falsos_negativos": 17,
+          "verdaderos_positivos": 4
+        }
+      },
+      "validacion_cruzada": {
+        "auc_media": 0.6438,
+        "auc_desviacion": 0.1258,
+        "folds": 5
+      },
+      "comparacion_modelos": {
+        "RandomForest_elegido": {
+          "auc_media": 0.6438,
+          "auc_desviacion": 0.1258,
+          "folds": 5
+        },
+        "LogisticRegression": {
+          "auc_media": 0.6229,
+          "auc_desviacion": 0.161,
+          "folds": 5
+        }
+      },
+      "holdout_referencia": {
+        "n_prueba": 20,
+        "positivos_prueba": 4,
+        "auc": 0.6562,
+        "accuracy": 0.6,
+        "precision": 0.3,
+        "recall": 0.75,
+        "f1": 0.4286,
+        "umbral": 0.5,
+        "matriz_confusion": {
+          "verdaderos_negativos": 9,
+          "falsos_positivos": 7,
+          "falsos_negativos": 1,
+          "verdaderos_positivos": 3
+        }
+      },
+      "importancia_features": {
+        "antiguedad_dias": 0.0438,
+        "pedidos_12m": 0.0823,
+        "ventas_12m": 0.103,
+        "ticket_promedio": 0.0564,
+        "dias_sin_pedido": 0.0295,
+        "monto_solicitado": 0.0813,
+        "plazo_meses": 0.0292,
+        "tasa_anual": 0.091,
+        "cuota_mensual": 0.1002,
+        "ingreso_mensual_estimado": 0.0451,
+        "ratio_cuota_ingreso": 0.0823,
+        "score_historial": 0.1381,
+        "score_buro": 0.0636,
+        "garantia": 0.0093,
+        "documentos_completos": 0.0048,
+        "finalidad_Capital de trabajo": 0.0009,
+        "finalidad_Compra de insumos": 0.0015,
+        "finalidad_Equipo de cocina": 0.005,
+        "finalidad_Moto de reparto": 0.0071,
+        "finalidad_Segunda freidora": 0.0256
+      },
+      "auditoria_fuga": {
+        "variables_excluidas": [
+          "aprobado",
+          "estado",
+          "mora_30d"
+        ],
+        "motivo": "Se modela solo sobre solicitudes ya aprobadas; aprobado/estado son criterios de selección y mora_30d es el target."
+      },
+      "nota": "Solo 99 aprobados y 21 morosos: métricas inestables. AUC OOF cercano a 0.64. El umbral 0.5 con class_weight='balanced' prioriza recall, por eso la accuracy queda por debajo de la clase mayoritaria. Usar solo como tamiz académico, nunca como decisión real.",
+      "entrenado_en": "2026-11-25T16:52:16.009478+00:00",
+      "reproducibilidad": {
+        "comando": "python ml/entrenar_modelos_excel.py",
+        "semilla_global": 42,
+        "excel": {
+          "ruta": "powerbi/datos/Crocanti_Datos_Simulacion_ML.xlsx",
+          "sha256": "2d49c46b3b2373634cf6c28fb76c68932cdbd3c552d3eb2e85e511b144564f85",
+          "tamano_bytes": 2454240
+        },
+        "entorno": {
+          "python": "3.12.10",
+          "numpy": "2.5.5",
+          "scikit_learn": "1.9.1",
+          "openpyxl": "3.1.5",
+          "plataforma": "Windows-11-10.0.22621-SP0"
+        },
+        "nota": "Datos simulados con fines académicos. Las métricas son reproducibles mientras no cambie el Excel ni las versiones."
+      }
+    }
+  }
+}

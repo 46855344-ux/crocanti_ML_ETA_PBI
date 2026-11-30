@@ -1,0 +1,325 @@
+{
+  "version": "credito_excel_v1",
+  "dataset": "excel_simulacion_ml_v1",
+  "entrenado_en": "2026-11-25T16:51:44.091624+00:00",
+  "reproducibilidad": {
+    "comando": "python ml/entrenar_modelos_excel.py",
+    "semilla_global": 42,
+    "excel": {
+      "ruta": "powerbi/datos/Crocanti_Datos_Simulacion_ML.xlsx",
+      "sha256": "2d49c46b3b2373634cf6c28fb76c68932cdbd3c552d3eb2e85e511b144564f85",
+      "tamano_bytes": 2454240
+    },
+    "entorno": {
+      "python": "3.12.10",
+      "numpy": "2.5.5",
+      "scikit_learn": "1.9.1",
+      "openpyxl": "3.1.5",
+      "plataforma": "Windows-11-10.0.22621-SP0"
+    },
+    "nota": "Datos simulados con fines académicos. Las métricas son reproducibles mientras no cambie el Excel ni las versiones."
+  },
+  "aprobado": {
+    "version": "credito_logit_aprobado_excel_v1",
+    "algoritmo": "LogisticRegression",
+    "dataset": "excel_simulacion_ml_v1",
+    "hoja": "ML_Credito",
+    "features": [
+      "antiguedad_dias",
+      "pedidos_12m",
+      "ventas_12m",
+      "ticket_promedio",
+      "dias_sin_pedido",
+      "monto_solicitado",
+      "plazo_meses",
+      "tasa_anual",
+      "cuota_mensual",
+      "ingreso_mensual_estimado",
+      "ratio_cuota_ingreso",
+      "score_historial",
+      "score_buro",
+      "garantia",
+      "documentos_completos",
+      "finalidad_Capital de trabajo",
+      "finalidad_Compra de insumos",
+      "finalidad_Equipo de cocina",
+      "finalidad_Moto de reparto",
+      "finalidad_Segunda freidora"
+    ],
+    "categoricas": {
+      "finalidad": [
+        "Ampliación de local",
+        "Capital de trabajo",
+        "Compra de insumos",
+        "Equipo de cocina",
+        "Moto de reparto",
+        "Segunda freidora"
+      ]
+    },
+    "target": "aprobado",
+    "clase_positiva": "solicitud aprobada",
+    "hiperparametros": {
+      "class_weight": "balanced",
+      "max_iter": 3000,
+      "random_state": 42
+    },
+    "split": {
+      "tipo": "holdout_estratificado_80_20",
+      "semilla": 42,
+      "n_entrenamiento": 192,
+      "n_prueba": 48
+    },
+    "datos": {
+      "filas_leidas": 240,
+      "filas_usadas": 240,
+      "filas_descartadas": 0,
+      "aprobados": 99,
+      "no_aprobados": 141
+    },
+    "metricas": {
+      "n_entrenamiento": 192,
+      "n_prueba": 48,
+      "positivos_entrenamiento": 79,
+      "positivos_prueba": 20,
+      "prevalencia": 0.4125,
+      "accuracy_mayoria": 0.5875,
+      "auc": 0.9536,
+      "accuracy": 0.8542,
+      "precision": 0.8095,
+      "recall": 0.85,
+      "f1": 0.8293,
+      "umbral": 0.5,
+      "matriz_confusion": {
+        "verdaderos_negativos": 24,
+        "falsos_positivos": 4,
+        "falsos_negativos": 3,
+        "verdaderos_positivos": 17
+      }
+    },
+    "comparacion_modelos": {
+      "LogisticRegression_elegida": {
+        "auc_media": 0.9472,
+        "auc_desviacion": 0.0176,
+        "folds": 5
+      },
+      "RandomForest": {
+        "auc_media": 0.9478,
+        "auc_desviacion": 0.019,
+        "folds": 5
+      },
+      "HistGradientBoosting": {
+        "auc_media": 0.9422,
+        "auc_desviacion": 0.0303,
+        "folds": 5
+      }
+    },
+    "coeficientes": {
+      "antiguedad_dias": 0.5526,
+      "pedidos_12m": 0.0606,
+      "ventas_12m": 0.1885,
+      "ticket_promedio": 0.0235,
+      "dias_sin_pedido": -0.6817,
+      "monto_solicitado": -0.0104,
+      "plazo_meses": -0.0476,
+      "tasa_anual": 0.2175,
+      "cuota_mensual": -0.7643,
+      "ingreso_mensual_estimado": 0.8877,
+      "ratio_cuota_ingreso": -1.1437,
+      "score_historial": 2.5522,
+      "score_buro": 0.7439,
+      "garantia": 0.0464,
+      "documentos_completos": -0.5704,
+      "finalidad_Capital de trabajo": 0.227,
+      "finalidad_Compra de insumos": 0.4116,
+      "finalidad_Equipo de cocina": 0.379,
+      "finalidad_Moto de reparto": 0.7635,
+      "finalidad_Segunda freidora": -0.0128
+    },
+    "auditoria_fuga": {
+      "variables_excluidas": [
+        "estado",
+        "mora_30d"
+      ],
+      "motivo": "estado define directamente aprobado; mora_30d solo existe después de aprobar la solicitud."
+    },
+    "nota": "Modelo tipo scorecard. El AUC es alto porque el Excel construye aprobado a partir de score_historial y ratio_cuota_ingreso con ruido. No usar como decisión crediticia real.",
+    "entrenado_en": "2026-11-25T16:51:44.091624+00:00",
+    "reproducibilidad": {
+      "comando": "python ml/entrenar_modelos_excel.py",
+      "semilla_global": 42,
+      "excel": {
+        "ruta": "powerbi/datos/Crocanti_Datos_Simulacion_ML.xlsx",
+        "sha256": "2d49c46b3b2373634cf6c28fb76c68932cdbd3c552d3eb2e85e511b144564f85",
+        "tamano_bytes": 2454240
+      },
+      "entorno": {
+        "python": "3.12.10",
+        "numpy": "2.5.5",
+        "scikit_learn": "1.9.1",
+        "openpyxl": "3.1.5",
+        "plataforma": "Windows-11-10.0.22621-SP0"
+      },
+      "nota": "Datos simulados con fines académicos. Las métricas son reproducibles mientras no cambie el Excel ni las versiones."
+    }
+  },
+  "mora": {
+    "version": "credito_rf_mora_excel_v1",
+    "algoritmo": "RandomForestClassifier",
+    "dataset": "excel_simulacion_ml_v1",
+    "hoja": "ML_Credito",
+    "features": [
+      "antiguedad_dias",
+      "pedidos_12m",
+      "ventas_12m",
+      "ticket_promedio",
+      "dias_sin_pedido",
+      "monto_solicitado",
+      "plazo_meses",
+      "tasa_anual",
+      "cuota_mensual",
+      "ingreso_mensual_estimado",
+      "ratio_cuota_ingreso",
+      "score_historial",
+      "score_buro",
+      "garantia",
+      "documentos_completos",
+      "finalidad_Capital de trabajo",
+      "finalidad_Compra de insumos",
+      "finalidad_Equipo de cocina",
+      "finalidad_Moto de reparto",
+      "finalidad_Segunda freidora"
+    ],
+    "categoricas": {
+      "finalidad": [
+        "Ampliación de local",
+        "Capital de trabajo",
+        "Compra de insumos",
+        "Equipo de cocina",
+        "Moto de reparto",
+        "Segunda freidora"
+      ]
+    },
+    "target": "mora_30d",
+    "clase_positiva": "mora mayor a 30 días",
+    "hiperparametros": {
+      "n_estimators": 400,
+      "max_depth": 3,
+      "min_samples_leaf": 4,
+      "class_weight": "balanced_subsample",
+      "random_state": 42
+    },
+    "split": {
+      "tipo": "validacion_cruzada_estratificada_5fold",
+      "semilla": 42,
+      "n_total": 99
+    },
+    "datos": {
+      "filas_leidas": 240,
+      "solicitudes_aprobadas": 99,
+      "filas_descartadas": 0,
+      "mora_positiva": 21,
+      "mora_negativa": 78
+    },
+    "metricas": {
+      "n_total": 99,
+      "positivos": 21,
+      "negativos": 78,
+      "prevalencia": 0.2121,
+      "accuracy_mayoria": 0.7879,
+      "auc": 0.6374,
+      "accuracy": 0.697,
+      "precision": 0.2353,
+      "recall": 0.1905,
+      "f1": 0.2105,
+      "umbral": 0.5,
+      "matriz_confusion": {
+        "verdaderos_negativos": 65,
+        "falsos_positivos": 13,
+        "falsos_negativos": 17,
+        "verdaderos_positivos": 4
+      }
+    },
+    "validacion_cruzada": {
+      "auc_media": 0.6438,
+      "auc_desviacion": 0.1258,
+      "folds": 5
+    },
+    "comparacion_modelos": {
+      "RandomForest_elegido": {
+        "auc_media": 0.6438,
+        "auc_desviacion": 0.1258,
+        "folds": 5
+      },
+      "LogisticRegression": {
+        "auc_media": 0.6229,
+        "auc_desviacion": 0.161,
+        "folds": 5
+      }
+    },
+    "holdout_referencia": {
+      "n_prueba": 20,
+      "positivos_prueba": 4,
+      "auc": 0.6562,
+      "accuracy": 0.6,
+      "precision": 0.3,
+      "recall": 0.75,
+      "f1": 0.4286,
+      "umbral": 0.5,
+      "matriz_confusion": {
+        "verdaderos_negativos": 9,
+        "falsos_positivos": 7,
+        "falsos_negativos": 1,
+        "verdaderos_positivos": 3
+      }
+    },
+    "importancia_features": {
+      "antiguedad_dias": 0.0438,
+      "pedidos_12m": 0.0823,
+      "ventas_12m": 0.103,
+      "ticket_promedio": 0.0564,
+      "dias_sin_pedido": 0.0295,
+      "monto_solicitado": 0.0813,
+      "plazo_meses": 0.0292,
+      "tasa_anual": 0.091,
+      "cuota_mensual": 0.1002,
+      "ingreso_mensual_estimado": 0.0451,
+      "ratio_cuota_ingreso": 0.0823,
+      "score_historial": 0.1381,
+      "score_buro": 0.0636,
+      "garantia": 0.0093,
+      "documentos_completos": 0.0048,
+      "finalidad_Capital de trabajo": 0.0009,
+      "finalidad_Compra de insumos": 0.0015,
+      "finalidad_Equipo de cocina": 0.005,
+      "finalidad_Moto de reparto": 0.0071,
+      "finalidad_Segunda freidora": 0.0256
+    },
+    "auditoria_fuga": {
+      "variables_excluidas": [
+        "aprobado",
+        "estado",
+        "mora_30d"
+      ],
+      "motivo": "Se modela solo sobre solicitudes ya aprobadas; aprobado/estado son criterios de selección y mora_30d es el target."
+    },
+    "nota": "Solo 99 aprobados y 21 morosos: métricas inestables. AUC OOF cercano a 0.64. El umbral 0.5 con class_weight='balanced' prioriza recall, por eso la accuracy queda por debajo de la clase mayoritaria. Usar solo como tamiz académico, nunca como decisión real.",
+    "entrenado_en": "2026-11-25T16:52:16.009478+00:00",
+    "reproducibilidad": {
+      "comando": "python ml/entrenar_modelos_excel.py",
+      "semilla_global": 42,
+      "excel": {
+        "ruta": "powerbi/datos/Crocanti_Datos_Simulacion_ML.xlsx",
+        "sha256": "2d49c46b3b2373634cf6c28fb76c68932cdbd3c552d3eb2e85e511b144564f85",
+        "tamano_bytes": 2454240
+      },
+      "entorno": {
+        "python": "3.12.10",
+        "numpy": "2.5.5",
+        "scikit_learn": "1.9.1",
+        "openpyxl": "3.1.5",
+        "plataforma": "Windows-11-10.0.22621-SP0"
+      },
+      "nota": "Datos simulados con fines académicos. Las métricas son reproducibles mientras no cambie el Excel ni las versiones."
+    }
+  }
+}

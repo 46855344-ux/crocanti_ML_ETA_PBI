@@ -6,6 +6,8 @@ const path = require('path');
 const crypto = require('crypto');
 const { crearServicioSync, normalizarProducto, normalizarPromocion } = require('./sync');
 const { predecirEta, obtenerMetricasEta } = require('./ml/eta_model');
+const { pronosticarFranja, MODELO: MODELO_PRODUCCION } = require('./ml/produccion_model');
+const nucleoBancoSimulado = require('./nucleo_banco');
 const {
     estaConfigurado: almacenamientoConfigurado,
     subirFoto
@@ -29,6 +31,7 @@ const {
 // ============================================================
 
 const UPLOADS_DIR = path.join(__dirname, 'uploads');
+const CRM_DIR = path.join(__dirname, 'crm');
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
 // Transiciones permitidas del pedido. La app solo puede avanzar,
@@ -47,6 +50,108 @@ const TRANSICIONES = {
 
 const ESTADOS_ACTIVOS_COCINA = ['PENDIENTE', 'RECIBIDO', 'EN_COCINA', 'LISTO'];
 
+// Regla de negocio del delivery: la dirección marcada por el cliente debe
+// estar a 5 km o menos de la tienda de despacho.
+const RADIO_DELIVERY_KM = 5.0;
+
+// Una salida puede llevar hasta 3 pedidos listos que estén cerca entre sí.
+const MAX_PEDIDOS_POR_SALIDA = 3;
+const RADIO_AGRUPACION_KM = 2.0;
+
+// Crédito del negocio: tasa anual fija para la simulación académica.
+const TASA_CREDITO_ANUAL = 18.0;
+const PLAZOS_CREDITO = [3, 6, 9, 12, 18, 24, 36];
+const COMITE_CREDITO_TOKEN =
+    process.env.COMITE_CREDITO_TOKEN || 'CROCANTI-COMITE';
+
+function redondearCredito(valor) {
+    return Number((Number(valor) || 0).toFixed(2));
+}
+
+function restarDiasISO(fecha, dias) {
+    const d = new Date(`${fecha}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() - Number(dias));
+    return d.toISOString().slice(0, 10);
+}
+
+function calcularCuotaCredito(monto, plazoMeses, tasaAnual = TASA_CREDITO_ANUAL) {
+    const capital = Number(monto) || 0;
+    const plazo = Math.trunc(Number(plazoMeses));
+    const tasa = Number(tasaAnual) || 0;
+
+    if (capital <= 0 || !Number.isInteger(plazo) || plazo <= 0) {
+        return null;
+    }
+
+    const tasaMensual = (tasa / 100) / 12;
+    let cuota;
+    if (tasaMensual === 0) {
+        cuota = capital / plazo;
+    } else {
+        cuota = capital * tasaMensual /
+            (1 - Math.pow(1 + tasaMensual, -plazo));
+    }
+
+    const cuotaMensual = redondearCredito(cuota);
+    const totalPagar = redondearCredito(cuotaMensual * plazo);
+    return {
+        monto: redondearCredito(capital),
+        plazoMeses: plazo,
+        tasaAnual: redondearCredito(tasa),
+        cuotaMensual,
+        totalIntereses: redondearCredito(totalPagar - capital),
+        totalPagar
+    };
+}
+
+function sumarMesesCredito(fecha, meses) {
+    const base = new Date(fecha);
+    const dia = base.getUTCDate();
+    base.setUTCDate(1);
+    base.setUTCMonth(base.getUTCMonth() + Number(meses));
+    const ultimoDia = new Date(Date.UTC(
+        base.getUTCFullYear(),
+        base.getUTCMonth() + 1,
+        0
+    )).getUTCDate();
+    base.setUTCDate(Math.min(dia, ultimoDia));
+    return base;
+}
+
+function construirCronogramaCredito(monto, plazoMeses, tasaAnual, fechaInicio) {
+    const cotizacion = calcularCuotaCredito(monto, plazoMeses, tasaAnual);
+    if (!cotizacion) return [];
+
+    const tasaMensual = ((Number(tasaAnual) || 0) / 100) / 12;
+    const inicio = fechaInicio ? new Date(fechaInicio) : new Date();
+    let saldo = redondearCredito(monto);
+    const cuotas = [];
+
+    for (let numero = 1; numero <= cotizacion.plazoMeses; numero += 1) {
+        const interes = redondearCredito(saldo * tasaMensual);
+        let capital = numero === cotizacion.plazoMeses
+            ? saldo
+            : redondearCredito(cotizacion.cuotaMensual - interes);
+        if (capital > saldo) capital = saldo;
+        const cuota = redondearCredito(capital + interes);
+        saldo = redondearCredito(saldo - capital);
+        if (numero === cotizacion.plazoMeses) saldo = 0;
+
+        cuotas.push({
+            numero,
+            fechaVencimiento: sumarMesesCredito(inicio, numero)
+                .toISOString()
+                .slice(0, 10),
+            capital,
+            interes,
+            cuota,
+            saldo
+        });
+    }
+
+    return cuotas;
+}
+
 // El cliente puede anular su pedido mientras cocina no lo haya marcado
 // como listo. Después de LISTO la comida ya está preparada y solo el
 // personal del local puede cancelar.
@@ -54,7 +159,7 @@ const ESTADOS_CANCELABLES_CLIENTE = ['PENDIENTE', 'RECIBIDO', 'EN_COCINA'];
 
 function esRolAdministrativo(rol) {
     const r = normalizarRol(rol);
-    return ['administrador', 'admin', 'dueno', 'dueño', 'cajero', 'cocina'].includes(r);
+    return ['administrador', 'admin', 'dueno', 'dueño', 'cajero', 'cocina', 'cocinero'].includes(r);
 }
 
 async function resolverUsuario(client, usuarioId, usuarioCorreo) {
@@ -156,12 +261,19 @@ function mapearPedido(p, detalles = []) {
             : parseFloat(p.longitud_entrega),
         estado: p.estado,
         fecha: p.fecha,
+        creadoEn: p.creado_en || null,
+        enCocinaDesde: p.en_cocina_desde || null,
         uuidOperation: p.uuid_operation,
         repartidorId: p.repartidor_id || null,
         repartidorNombre: p.repartidor_nombre || null,
         repartidorCorreo: p.repartidor_correo || null,
         pagoEstado: p.pago_estado || null,
         pagoReferencia: p.pago_referencia || null,
+        pagoNroOperacionBanco: p.pago_nro_operacion_banco || null,
+        pagoBancoConfirmado: Boolean(
+            p.pago_nro_operacion_banco &&
+            String(p.pago_estado || '').toUpperCase() === 'CONFIRMADO'
+        ),
         detalles
     };
 }
@@ -194,6 +306,11 @@ function crearApp(pool, opciones = {}) {
         res.setHeader('Cache-Control', 'no-store');
         next();
     });
+
+    // CRM web: se sirve desde el mismo backend para evitar CORS y
+    // compartir la sesión JWT de la API. URL: /crm/
+    app.use('/crm', express.static(CRM_DIR, { extensions: ['html'] }));
+    app.get('/', (req, res) => res.redirect('/crm/'));
 
     // Las pruebas unitarias pueden desactivar la autenticación para
     // enfocarse en la lógica de cada endpoint.
@@ -273,6 +390,7 @@ function crearApp(pool, opciones = {}) {
     app.use('/uploads', express.static(UPLOADS_DIR));
 
     const syncService = opciones.syncService || crearServicioSync(pool);
+    const nucleoBanco = opciones.nucleoBanco || nucleoBancoSimulado;
 
     // --------------------------------------------------------
     // 0. SALUD DEL SERVICIO
@@ -732,6 +850,51 @@ function crearApp(pool, opciones = {}) {
 
             const usuarioFinal = await resolverUsuario(client, usuarioId, usuarioCorreo);
             const tiendaFinal = await resolverTienda(client, tiendaId, tienda);
+            const tipoEntregaFinal = String(tipoEntrega || 'RECOJO').toUpperCase();
+
+            // Validación del lado del servidor: el cliente puede calcular la
+            // zona sin conexión, pero la API también rechaza un delivery que
+            // supere los 5 km o que llegue sin coordenadas.
+            let distanciaDelivery = null;
+            if (tipoEntregaFinal === 'DELIVERY') {
+                const latDestino = Number(latitudEntrega);
+                const lngDestino = Number(longitudEntrega);
+
+                if (!Number.isFinite(latDestino) || !Number.isFinite(lngDestino)) {
+                    await client.query('ROLLBACK');
+                    return res.status(400).json({
+                        error: 'Para delivery debes marcar una dirección en el mapa',
+                        codigo: 'COORDENADAS_REQUERIDAS'
+                    });
+                }
+
+                if (tiendaFinal) {
+                    const tiendaCoords = await client.query(
+                        'SELECT latitud, longitud FROM tiendas WHERE id = $1 LIMIT 1',
+                        [tiendaFinal]
+                    );
+                    const fila = tiendaCoords.rows[0];
+                    if (fila && fila.latitud !== null && fila.longitud !== null) {
+                        distanciaDelivery = distanciaKm(
+                            parseFloat(fila.latitud),
+                            parseFloat(fila.longitud),
+                            latDestino,
+                            lngDestino
+                        );
+                        if (distanciaDelivery > RADIO_DELIVERY_KM) {
+                            await client.query('ROLLBACK');
+                            return res.status(409).json({
+                                error: `La dirección está a ${distanciaDelivery} km de la tienda. ` +
+                                    `La zona de reparto es de hasta ${RADIO_DELIVERY_KM} km; ` +
+                                    'solo se permite recojo.',
+                                codigo: 'FUERA_DE_ZONA',
+                                distanciaKm: distanciaDelivery,
+                                radioKm: RADIO_DELIVERY_KM
+                            });
+                        }
+                    }
+                }
+            }
 
             const fechaPedido = typeof fecha === 'string' && fecha.trim() !== ''
                 ? fecha.trim()
@@ -767,7 +930,7 @@ function crearApp(pool, opciones = {}) {
                 estado || 'PENDIENTE',
                 fechaPedido,
                 uuidOperation || null,
-                (tipoEntrega || 'RECOJO').toUpperCase(),
+                tipoEntregaFinal,
                 Number(costoDelivery) || 0,
                 telefonoEntrega || '',
                 Number.isFinite(Number(latitudEntrega)) ? Number(latitudEntrega) : null,
@@ -867,6 +1030,7 @@ function crearApp(pool, opciones = {}) {
                 tipoPago: pedidoGuardado.tipo_pago,
                 tipoEntrega: pedidoGuardado.tipo_entrega || 'RECOJO',
                 costoDelivery: parseFloat(pedidoGuardado.costo_delivery || 0),
+                distanciaDelivery,
                 direccionEntrega: pedidoGuardado.direccion_entrega || '',
                 telefonoEntrega: pedidoGuardado.telefono_entrega || '',
                 estado: pedidoGuardado.estado,
@@ -909,13 +1073,18 @@ function crearApp(pool, opciones = {}) {
                        r.nombre AS repartidor_nombre,
                        r.correo AS repartidor_correo,
                        pg.estado AS pago_estado,
-                       pg.referencia AS pago_referencia
+                       pg.referencia AS pago_referencia,
+                       pg.nro_operacion_banco AS pago_nro_operacion_banco,
+                       (SELECT MAX(e.fecha_hora)
+                        FROM eventos_pedido e
+                        WHERE e.pedido_id = p.id
+                          AND upper(e.estado) = 'EN_COCINA') AS en_cocina_desde
                 FROM pedidos p
                 LEFT JOIN usuarios u ON u.id = p.usuario_id
                 LEFT JOIN tiendas t ON t.id = p.tienda_id
                 LEFT JOIN usuarios r ON r.id = p.repartidor_id
                 LEFT JOIN LATERAL (
-                    SELECT estado, referencia
+                    SELECT estado, referencia, nro_operacion_banco
                     FROM pagos
                     WHERE pedido_id = p.id
                     ORDER BY creado_en DESC
@@ -953,13 +1122,18 @@ function crearApp(pool, opciones = {}) {
                        r.nombre AS repartidor_nombre,
                        r.correo AS repartidor_correo,
                        pg.estado AS pago_estado,
-                       pg.referencia AS pago_referencia
+                       pg.referencia AS pago_referencia,
+                       pg.nro_operacion_banco AS pago_nro_operacion_banco,
+                       (SELECT MAX(e.fecha_hora)
+                        FROM eventos_pedido e
+                        WHERE e.pedido_id = p.id
+                          AND upper(e.estado) = 'EN_COCINA') AS en_cocina_desde
                 FROM pedidos p
                 LEFT JOIN usuarios u ON u.id = p.usuario_id
                 LEFT JOIN tiendas t ON t.id = p.tienda_id
                 LEFT JOIN usuarios r ON r.id = p.repartidor_id
                 LEFT JOIN LATERAL (
-                    SELECT estado, referencia
+                    SELECT estado, referencia, nro_operacion_banco
                     FROM pagos
                     WHERE pedido_id = p.id
                     ORDER BY creado_en DESC
@@ -1030,6 +1204,19 @@ function crearApp(pool, opciones = {}) {
             return res.status(400).json({ error: 'El estado es obligatorio' });
         }
 
+        // El rol cocinero trabaja únicamente con el tablero de comandas.
+        // No puede marcar entregas, pagos ni asignaciones desde este endpoint.
+        const rolSesion = authActiva && req.usuario
+            ? normalizarRol(req.usuario.rol)
+            : '';
+        const esCocina = ['cocina', 'cocinero'].includes(rolSesion);
+        if (esCocina && !['EN_COCINA', 'LISTO'].includes(nuevoEstado)) {
+            return res.status(403).json({
+                error: 'El rol cocina solo puede avanzar comandas a EN_COCINA o LISTO',
+                codigo: 'ROL_COCINA_LIMITADO'
+            });
+        }
+
         const client = await pool.connect();
         try {
             await client.query('BEGIN');
@@ -1053,6 +1240,35 @@ function crearApp(pool, opciones = {}) {
                     error: `No se puede pasar de ${estadoActual} a ${nuevoEstado}`,
                     transicionesPermitidas: permitidos
                 });
+            }
+
+            // Un pedido QR no puede pasar a pagado por una acción manual:
+            // primero debe existir el abono confirmado por el núcleo del banco.
+            // El efectivo se cobra contra entrega y no requiere esa validación.
+            const tipoPago = String(pedido.tipo_pago || '').toUpperCase();
+            const esEfectivo = tipoPago.includes('EFECTIVO');
+            if (nuevoEstado === 'ENTREGADO_PAGADO' && !esEfectivo) {
+                const pago = await client.query(
+                    `SELECT estado, nro_operacion_banco
+                     FROM pagos
+                     WHERE pedido_id = $1
+                     ORDER BY creado_en DESC
+                     LIMIT 1`,
+                    [id]
+                );
+                const filaPago = pago.rows[0];
+                const confirmadoPorBanco = filaPago &&
+                    String(filaPago.estado || '').toUpperCase() === 'CONFIRMADO' &&
+                    Boolean(filaPago.nro_operacion_banco);
+                if (!confirmadoPorBanco) {
+                    await client.query('ROLLBACK');
+                    return res.status(409).json({
+                        error: 'El pedido no puede marcarse como pagado: el núcleo del ' +
+                            'Banco Andino aún no confirma el abono.',
+                        codigo: 'PAGO_NO_CONFIRMADO',
+                        estado: estadoActual
+                    });
+                }
             }
 
             const usuarioId = await resolverUsuario(client, null, usuarioCorreo);
@@ -1199,6 +1415,111 @@ function crearApp(pool, opciones = {}) {
     });
 
     // --------------------------------------------------------
+    // 7.1 SEGUIMIENTO: UBICACIÓN DEL REPARTIDOR EN CAMINO
+    // --------------------------------------------------------
+    app.get(
+        '/api/pedidos/:id/repartidor-ubicacion',
+        ...proteger('cliente', 'admin', 'repartidor'),
+        async (req, res) => {
+            const id = Number(req.params.id);
+            if (!Number.isInteger(id) || id <= 0) {
+                return res.status(400).json({ error: 'El id del pedido no es válido' });
+            }
+
+            try {
+                const result = await pool.query(`
+                    SELECT p.id, p.estado, p.tipo_entrega,
+                           p.latitud_entrega, p.longitud_entrega,
+                           u.correo AS cliente_correo,
+                           ru.nombre AS repartidor_nombre,
+                           r.latitud AS repartidor_latitud,
+                           r.longitud AS repartidor_longitud,
+                           r.actualizado_en
+                    FROM pedidos p
+                    LEFT JOIN usuarios u ON u.id = p.usuario_id
+                    LEFT JOIN usuarios ru ON ru.id = p.repartidor_id
+                    LEFT JOIN repartidores r ON r.usuario_id = p.repartidor_id
+                    WHERE p.id = $1
+                    LIMIT 1
+                `, [id]);
+
+                if (!result.rowCount) {
+                    return res.status(404).json({ error: 'Pedido no encontrado' });
+                }
+
+                const pedido = result.rows[0];
+                if (authActiva && req.usuario && grupoRol(req.usuario.rol) === 'cliente') {
+                    const dueno = String(pedido.cliente_correo || '').toLowerCase();
+                    if (dueno !== String(req.usuario.correo || '').toLowerCase()) {
+                        return res.status(404).json({ error: 'Pedido no encontrado' });
+                    }
+                }
+
+                const estado = String(pedido.estado || '').toUpperCase();
+                const tipoEntrega = String(pedido.tipo_entrega || 'RECOJO').toUpperCase();
+                if (tipoEntrega !== 'DELIVERY') {
+                    return res.json({
+                        disponible: false,
+                        pedidoId: id,
+                        estado,
+                        motivo: 'El pedido es para recojo en tienda'
+                    });
+                }
+                if (estado !== 'EN_CAMINO') {
+                    return res.json({
+                        disponible: false,
+                        pedidoId: id,
+                        estado,
+                        motivo: 'El pedido aún no está en camino'
+                    });
+                }
+
+                const lat = pedido.repartidor_latitud === null
+                    ? null
+                    : parseFloat(pedido.repartidor_latitud);
+                const lng = pedido.repartidor_longitud === null
+                    ? null
+                    : parseFloat(pedido.repartidor_longitud);
+                if (lat === null || lng === null || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+                    return res.json({
+                        disponible: false,
+                        pedidoId: id,
+                        estado,
+                        repartidorNombre: pedido.repartidor_nombre || null,
+                        motivo: 'El repartidor aún no comparte su ubicación'
+                    });
+                }
+
+                const destinoLat = pedido.latitud_entrega === null
+                    ? null
+                    : parseFloat(pedido.latitud_entrega);
+                const destinoLng = pedido.longitud_entrega === null
+                    ? null
+                    : parseFloat(pedido.longitud_entrega);
+                const distancia = destinoLat !== null && destinoLng !== null
+                    ? distanciaKm(lat, lng, destinoLat, destinoLng)
+                    : null;
+
+                res.json({
+                    disponible: true,
+                    pedidoId: id,
+                    estado,
+                    repartidorNombre: pedido.repartidor_nombre || null,
+                    latitud: lat,
+                    longitud: lng,
+                    actualizadoEn: pedido.actualizado_en,
+                    distanciaKm: distancia
+                });
+            } catch (err) {
+                console.error('Error al obtener la ubicación del repartidor:', err);
+                res.status(500).json({
+                    error: 'Error al obtener la ubicación del repartidor'
+                });
+            }
+        }
+    );
+
+    // --------------------------------------------------------
     // 8. REPARTIDORES: ASIGNACIÓN, TURNO Y UBICACIÓN
     // --------------------------------------------------------
     app.get('/api/repartidores', ...protegerAdmin('cajero', 'dueno'), async (req, res) => {
@@ -1236,53 +1557,252 @@ function crearApp(pool, opciones = {}) {
 
     app.put('/api/pedidos/:id/asignar', ...protegerAdmin('cajero', 'dueno'), async (req, res) => {
         const id = Number(req.params.id);
-        const { repartidorCorreo, repartidorId } = req.body || {};
+        const { repartidorCorreo, repartidorId, pedidoIds } = req.body || {};
 
         if (!Number.isInteger(id) || id <= 0) {
             return res.status(400).json({ error: 'El id del pedido no es válido' });
         }
-        if (!repartidorCorreo && !Number.isInteger(repartidorId)) {
+
+        const idRepartidorSolicitado = Number(repartidorId);
+        if ((!repartidorCorreo || String(repartidorCorreo).trim() === '') &&
+            !(Number.isInteger(idRepartidorSolicitado) && idRepartidorSolicitado > 0)) {
             return res.status(400).json({ error: 'Debes indicar el repartidor' });
         }
 
-        try {
-            const repartidor = await obtenerUsuarioPorCorreo(pool, repartidorCorreo);
-            const idFinal = Number.isInteger(repartidorId) && repartidorId > 0
-                ? repartidorId
-                : repartidor && repartidor.id;
+        // Se puede asignar un pedido o una salida agrupada de hasta 3.
+        const idsSolicitados = Array.isArray(pedidoIds) && pedidoIds.length > 0
+            ? pedidoIds.map((valor) => Number(valor))
+            : [id];
+        const ids = [...new Set(
+            idsSolicitados.filter((valor) => Number.isInteger(valor) && valor > 0)
+        )];
 
-            if (!idFinal) {
+        if (ids.length === 0) {
+            return res.status(400).json({ error: 'No hay pedidos válidos para asignar' });
+        }
+        if (ids.length > MAX_PEDIDOS_POR_SALIDA) {
+            return res.status(400).json({
+                error: `Una salida puede incluir máximo ${MAX_PEDIDOS_POR_SALIDA} pedidos`,
+                codigo: 'MAXIMO_PEDIDOS_POR_SALIDA',
+                maximo: MAX_PEDIDOS_POR_SALIDA
+            });
+        }
+
+        const client = await pool.connect();
+        try {
+            await client.query('BEGIN');
+
+            const buscarPorId = Number.isInteger(idRepartidorSolicitado) &&
+                idRepartidorSolicitado > 0;
+            const repartidorResult = await client.query(
+                `SELECT u.id, u.nombre, u.correo,
+                        COALESCE(r.turno_activo, FALSE) AS turno_activo,
+                        COALESCE(r.disponible, TRUE) AS disponible
+                 FROM usuarios u
+                 LEFT JOIN repartidores r ON r.usuario_id = u.id
+                 WHERE ${buscarPorId ? 'u.id = $1' : 'lower(u.correo) = lower($1)'}
+                   AND lower(u.rol) IN ('repartidor', 'delivery')
+                 LIMIT 1`,
+                [buscarPorId ? idRepartidorSolicitado : String(repartidorCorreo).trim()]
+            );
+
+            if (!repartidorResult.rowCount) {
+                await client.query('ROLLBACK');
                 return res.status(404).json({ error: 'Repartidor no encontrado' });
             }
 
-            const result = await pool.query(
-                `UPDATE pedidos
-                 SET repartidor_id = $1
-                 WHERE id = $2
-                 RETURNING id, numero_orden, estado, repartidor_id`,
-                [idFinal, id]
-            );
-
-            if (!result.rowCount) {
-                return res.status(404).json({ error: 'Pedido no encontrado' });
+            const repartidor = repartidorResult.rows[0];
+            if (!repartidor.turno_activo || !repartidor.disponible) {
+                await client.query('ROLLBACK');
+                return res.status(409).json({
+                    error: 'El repartidor no está disponible. Activa su turno primero.',
+                    codigo: 'REPARTIDOR_NO_DISPONIBLE'
+                });
             }
 
-            // Asegurar la fila del repartidor para su turno.
+            const pedidosResult = await client.query(
+                `SELECT id, numero_orden, estado, tipo_entrega, repartidor_id,
+                        tienda_id, latitud_entrega, longitud_entrega
+                 FROM pedidos
+                 WHERE id = ANY($1::int[])
+                 FOR UPDATE`,
+                [ids]
+            );
+
+            if (pedidosResult.rowCount !== ids.length) {
+                await client.query('ROLLBACK');
+                return res.status(404).json({
+                    error: 'Uno o más pedidos no existen',
+                    codigo: 'PEDIDOS_NO_ENCONTRADOS'
+                });
+            }
+
+            const pedidos = pedidosResult.rows;
+            const noListo = pedidos.find(
+                (pedido) => String(pedido.estado || '').toUpperCase() !== 'LISTO'
+            );
+            if (noListo) {
+                await client.query('ROLLBACK');
+                return res.status(409).json({
+                    error: `El pedido ${noListo.numero_orden || noListo.id} aún no está listo`,
+                    codigo: 'PEDIDO_NO_LISTO'
+                });
+            }
+
+            const noDelivery = pedidos.find(
+                (pedido) => String(pedido.tipo_entrega || '').toUpperCase() !== 'DELIVERY'
+            );
+            if (noDelivery) {
+                await client.query('ROLLBACK');
+                return res.status(409).json({
+                    error: `El pedido ${noDelivery.numero_orden || noDelivery.id} es para recojo`,
+                    codigo: 'PEDIDO_NO_DELIVERY'
+                });
+            }
+
+            const yaAsignado = pedidos.find((pedido) => pedido.repartidor_id !== null &&
+                pedido.repartidor_id !== undefined);
+            if (yaAsignado) {
+                await client.query('ROLLBACK');
+                return res.status(409).json({
+                    error: `El pedido ${yaAsignado.numero_orden || yaAsignado.id} ya tiene repartidor`,
+                    codigo: 'PEDIDO_YA_ASIGNADO'
+                });
+            }
+
+            let distanciaMaximaKm = 0;
+            if (ids.length > 1) {
+                const tiendas = new Set(
+                    pedidos
+                        .map((pedido) => pedido.tienda_id)
+                        .filter((valor) => valor !== null && valor !== undefined)
+                );
+                if (tiendas.size > 1) {
+                    await client.query('ROLLBACK');
+                    return res.status(409).json({
+                        error: 'Los pedidos agrupados deben ser de la misma tienda',
+                        codigo: 'TIENDAS_DIFERENTES'
+                    });
+                }
+
+                const sinCoordenadas = pedidos.find(
+                    (pedido) => pedido.latitud_entrega === null ||
+                        pedido.longitud_entrega === null
+                );
+                if (sinCoordenadas) {
+                    await client.query('ROLLBACK');
+                    return res.status(400).json({
+                        error: 'Todos los pedidos agrupados deben tener coordenadas de entrega',
+                        codigo: 'COORDENADAS_REQUERIDAS'
+                    });
+                }
+
+                for (let i = 0; i < pedidos.length; i += 1) {
+                    for (let j = i + 1; j < pedidos.length; j += 1) {
+                        const distancia = distanciaKm(
+                            parseFloat(pedidos[i].latitud_entrega),
+                            parseFloat(pedidos[i].longitud_entrega),
+                            parseFloat(pedidos[j].latitud_entrega),
+                            parseFloat(pedidos[j].longitud_entrega)
+                        );
+                        distanciaMaximaKm = Math.max(distanciaMaximaKm, distancia);
+                    }
+                }
+
+                if (distanciaMaximaKm > RADIO_AGRUPACION_KM) {
+                    await client.query('ROLLBACK');
+                    return res.status(409).json({
+                        error: `Los pedidos están a ${distanciaMaximaKm} km entre sí. ` +
+                            `Solo se pueden agrupar pedidos a ${RADIO_AGRUPACION_KM} km o menos.`,
+                        codigo: 'PEDIDOS_NO_CERCANOS',
+                        distanciaMaximaKm,
+                        radioAgrupacionKm: RADIO_AGRUPACION_KM
+                    });
+                }
+            }
+
+            const cargaResult = await client.query(
+                `SELECT COUNT(*)::int AS n
+                 FROM pedidos
+                 WHERE repartidor_id = $1
+                   AND upper(estado) IN ('LISTO', 'EN_CAMINO')`,
+                [repartidor.id]
+            );
+            const cargaActual = Number(cargaResult.rows[0]?.n || 0);
+            if (cargaActual + ids.length > MAX_PEDIDOS_POR_SALIDA) {
+                await client.query('ROLLBACK');
+                return res.status(409).json({
+                    error: `El repartidor ya lleva ${cargaActual} pedido(s). ` +
+                        `El máximo por salida es ${MAX_PEDIDOS_POR_SALIDA}.`,
+                    codigo: 'CAPACIDAD_REPARTIDOR',
+                    cargaActual,
+                    maximo: MAX_PEDIDOS_POR_SALIDA
+                });
+            }
+
+            // Asegurar la fila operativa del repartidor.
             try {
-                await pool.query(
+                await client.query(
                     `INSERT INTO repartidores (usuario_id)
                      VALUES ($1)
                      ON CONFLICT (usuario_id) DO NOTHING`,
-                    [idFinal]
+                    [repartidor.id]
                 );
             } catch (e) {
                 console.warn('No se pudo preparar el repartidor:', e.message);
             }
 
-            res.json({ ok: true, ...result.rows[0] });
+            await client.query(
+                `UPDATE pedidos
+                 SET repartidor_id = $1
+                 WHERE id = ANY($2::int[])`,
+                [repartidor.id, ids]
+            );
+
+            const notaEvento = ids.length > 1
+                ? `Salida agrupada de ${ids.length} pedidos asignada a ${repartidor.nombre}`
+                : `Asignado al repartidor ${repartidor.nombre}`;
+            const usuarioEvento = authActiva && req.usuario ? req.usuario.id : null;
+
+            for (const pedido of pedidos) {
+                try {
+                    await client.query(
+                        `INSERT INTO eventos_pedido
+                            (uuid_operation, pedido_id, estado, usuario_id, nota)
+                         VALUES ($1, $2, $3, $4, $5)`,
+                        [
+                            crypto.randomUUID(),
+                            pedido.id,
+                            String(pedido.estado || 'LISTO'),
+                            usuarioEvento,
+                            notaEvento
+                        ]
+                    );
+                } catch (e) {
+                    console.warn('No se pudo registrar el evento de asignación:', e.message);
+                }
+            }
+
+            await client.query('COMMIT');
+
+            res.json({
+                ok: true,
+                repartidorId: repartidor.id,
+                repartidorNombre: repartidor.nombre,
+                repartidorCorreo: repartidor.correo,
+                pedidoIds: ids,
+                totalPedidos: ids.length,
+                cargaRepartidor: cargaActual + ids.length,
+                maxPedidosPorSalida: MAX_PEDIDOS_POR_SALIDA,
+                distanciaMaximaKm,
+                radioAgrupacionKm: RADIO_AGRUPACION_KM
+            });
         } catch (err) {
+            await client.query('ROLLBACK').catch(() => {});
             console.error('Error al asignar repartidor:', err);
             res.status(500).json({ error: 'Error al asignar el repartidor' });
+        } finally {
+            client.release();
         }
     });
 
@@ -1306,13 +1826,18 @@ function crearApp(pool, opciones = {}) {
                        r.nombre AS repartidor_nombre,
                        r.correo AS repartidor_correo,
                        pg.estado AS pago_estado,
-                       pg.referencia AS pago_referencia
+                       pg.referencia AS pago_referencia,
+                       pg.nro_operacion_banco AS pago_nro_operacion_banco,
+                       (SELECT MAX(e.fecha_hora)
+                        FROM eventos_pedido e
+                        WHERE e.pedido_id = p.id
+                          AND upper(e.estado) = 'EN_COCINA') AS en_cocina_desde
                 FROM pedidos p
                 LEFT JOIN usuarios u ON u.id = p.usuario_id
                 LEFT JOIN tiendas t ON t.id = p.tienda_id
                 LEFT JOIN usuarios r ON r.id = p.repartidor_id
                 LEFT JOIN LATERAL (
-                    SELECT estado, referencia
+                    SELECT estado, referencia, nro_operacion_banco
                     FROM pagos
                     WHERE pedido_id = p.id
                     ORDER BY creado_en DESC
@@ -1664,6 +2189,11 @@ function crearApp(pool, opciones = {}) {
                 referencia: p.referencia,
                 nroOperacionBanco: p.nro_operacion_banco,
                 estado: p.estado,
+                confirmadoPorBanco: Boolean(
+                    p.nro_operacion_banco &&
+                    String(p.estado || '').toUpperCase() === 'CONFIRMADO'
+                ),
+                banco: p.nro_operacion_banco ? 'BANCO_ANDINO' : null,
                 expiraEn: p.expira_en,
                 confirmadoEn: p.confirmado_en
             });
@@ -1679,7 +2209,40 @@ function crearApp(pool, opciones = {}) {
             return res.status(400).json({ error: 'El pago no es válido' });
         }
         try {
-            const nroOperacion = `BA-${Date.now().toString(36).toUpperCase()}`;
+            // La API consulta el núcleo del Banco Andino antes de cambiar el
+            // estado. Tocar "confirmar" en la app no basta: el abono debe
+            // existir en el núcleo bancario.
+            const pagoActual = await pool.query(
+                'SELECT * FROM pagos WHERE id = $1 LIMIT 1',
+                [id]
+            );
+            if (!pagoActual.rowCount) {
+                return res.status(404).json({ error: 'Pago no encontrado' });
+            }
+
+            const pago = pagoActual.rows[0];
+            let respuestaBanco;
+            try {
+                respuestaBanco = await nucleoBanco.confirmarAbono(pago);
+            } catch (errBanco) {
+                console.error('Error al consultar el núcleo del banco:', errBanco);
+                return res.status(503).json({
+                    error: 'No se pudo consultar el núcleo del banco. El pago sigue pendiente.',
+                    codigo: 'BANCO_NO_DISPONIBLE',
+                    estado: pago.estado
+                });
+            }
+
+            if (!respuestaBanco || respuestaBanco.confirmado !== true) {
+                return res.status(409).json({
+                    error: (respuestaBanco && respuestaBanco.mensaje) ||
+                        'El núcleo del Banco Andino aún no registra el abono',
+                    codigo: (respuestaBanco && respuestaBanco.codigo) ||
+                        'ABONO_NO_CONFIRMADO',
+                    estado: pago.estado
+                });
+            }
+
             const result = await pool.query(
                 `UPDATE pagos
                  SET estado = 'CONFIRMADO',
@@ -1687,19 +2250,36 @@ function crearApp(pool, opciones = {}) {
                      confirmado_en = NOW()
                  WHERE id = $2
                  RETURNING *`,
-                [nroOperacion, id]
+                [respuestaBanco.nroOperacionBanco, id]
             );
             if (!result.rowCount) {
                 return res.status(404).json({ error: 'Pago no encontrado' });
             }
             const p = result.rows[0];
+
+            // Si la entrega ya estaba registrada, el pedido pasa a pagado.
+            // Si sigue en camino, conserva su estado y el cliente ve el pago
+            // confirmado desde la API.
+            try {
+                await pool.query(
+                    `UPDATE pedidos
+                     SET estado = 'ENTREGADO_PAGADO'
+                     WHERE id = $1 AND upper(estado) = 'ENTREGADO'`,
+                    [p.pedido_id]
+                );
+            } catch (errPedido) {
+                console.warn('No se pudo marcar el pedido como pagado:', errPedido.message);
+            }
+
             res.json({
                 ok: true,
                 id: p.id,
                 pedidoId: p.pedido_id,
                 estado: p.estado,
                 nroOperacionBanco: p.nro_operacion_banco,
-                confirmadoEn: p.confirmado_en
+                confirmadoEn: p.confirmado_en,
+                confirmadoPorBanco: true,
+                banco: respuestaBanco.banco || 'BANCO_ANDINO'
             });
         } catch (err) {
             console.error('Error al confirmar pago:', err);
@@ -1711,9 +2291,15 @@ function crearApp(pool, opciones = {}) {
     // 11. CAJA, CRÉDITO Y ANALÍTICA
     // --------------------------------------------------------
     const round2 = (n) => Number((Number(n) || 0).toFixed(2));
+    const fechaLimaISO = (valor) => new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'America/Lima',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+    }).format(valor instanceof Date ? valor : new Date(valor));
     const fechaISO = (d) =>
-        d instanceof Date ? d.toISOString().slice(0, 10) : String(d || '').slice(0, 10);
-    const hoyISO = () => new Date().toISOString().slice(0, 10);
+        d instanceof Date ? fechaLimaISO(d) : String(d || '').slice(0, 10);
+    const hoyISO = () => fechaLimaISO(new Date());
     const esFechaISO = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
 
     function mapCierre(r) {
@@ -1733,6 +2319,11 @@ function crearApp(pool, opciones = {}) {
     }
 
     function mapSolicitud(r) {
+        const plazo = Number(r.plazo_meses || 6);
+        const tasa = round2(r.tasa_anual || TASA_CREDITO_ANUAL);
+        const cotizacion = calcularCuotaCredito(r.monto_solicitado, plazo, tasa);
+        const cuotaGuardada = round2(r.cuota_mensual);
+        const totalGuardado = round2(r.total_pagar);
         return {
             id: r.id,
             montoSolicitado: round2(r.monto_solicitado),
@@ -1740,7 +2331,182 @@ function crearApp(pool, opciones = {}) {
             autorizaCompartir: r.autoriza_compartir,
             estado: r.estado,
             observacion: r.observacion || '',
+            plazoMeses: plazo,
+            tasaAnual: tasa,
+            cuotaMensual: cuotaGuardada > 0
+                ? cuotaGuardada
+                : (cotizacion ? cotizacion.cuotaMensual : 0),
+            totalPagar: totalGuardado > 0
+                ? totalGuardado
+                : (cotizacion ? cotizacion.totalPagar : 0),
+            finalidad: r.finalidad || '',
+            resumenCompartido: r.resumen_compartido || null,
+            decididoEn: r.decidido_en || null,
+            desembolsadoEn: r.desembolsado_en || null,
             creadoEn: r.creado_en || null
+        };
+    }
+
+    function mapCuota(r) {
+        const estadoDb = String(r.estado || 'PENDIENTE').toUpperCase();
+        const vencimiento = fechaISO(r.fecha_vencimiento);
+        const hoy = hoyISO();
+        const estado = ['PENDIENTE', 'VENCIDA'].includes(estadoDb) && vencimiento < hoy
+            ? 'VENCIDA'
+            : estadoDb;
+        const diasParaVencer = Math.ceil(
+            (new Date(`${vencimiento}T00:00:00Z`).getTime() -
+                new Date(`${hoy}T00:00:00Z`).getTime()) / (1000 * 60 * 60 * 24)
+        );
+
+        return {
+            id: r.id,
+            numero: Number(r.numero || 0),
+            fechaVencimiento: vencimiento,
+            capital: round2(r.capital),
+            interes: round2(r.interes),
+            cuota: round2(r.cuota),
+            saldo: round2(r.saldo),
+            estado,
+            pagadoEn: r.pagado_en || null,
+            nroOperacionBanco: r.nro_operacion_banco || null,
+            diasParaVencer
+        };
+    }
+
+    function mapCronograma(solicitud, cuotas) {
+        if (!solicitud) return null;
+        const cotizacion = calcularCuotaCredito(
+            solicitud.monto_solicitado,
+            solicitud.plazo_meses || 6,
+            solicitud.tasa_anual || TASA_CREDITO_ANUAL
+        );
+        return {
+            solicitudId: solicitud.id,
+            estado: solicitud.estado,
+            monto: round2(solicitud.monto_solicitado),
+            plazoMeses: Number(solicitud.plazo_meses || 6),
+            tasaAnual: round2(solicitud.tasa_anual || TASA_CREDITO_ANUAL),
+            cuotaMensual: cotizacion ? cotizacion.cuotaMensual : 0,
+            totalPagar: cotizacion ? cotizacion.totalPagar : 0,
+            cuotas: cuotas.map(mapCuota)
+        };
+    }
+
+    async function asegurarCronograma(solicitud) {
+        if (!solicitud) return [];
+        const estado = String(solicitud.estado || '').toUpperCase();
+        if (!['APROBADO', 'DESEMBOLSADO'].includes(estado)) return [];
+
+        const existentes = await pool.query(
+            `SELECT * FROM credito_cuotas
+             WHERE solicitud_id = $1
+             ORDER BY numero ASC`,
+            [solicitud.id]
+        );
+        if (existentes.rowCount > 0) return existentes.rows;
+
+        const fechaInicio = solicitud.desembolsado_en || solicitud.decidido_en ||
+            solicitud.actualizado_en || solicitud.creado_en || new Date();
+        const cuotas = construirCronogramaCredito(
+            solicitud.monto_solicitado,
+            solicitud.plazo_meses || 6,
+            solicitud.tasa_anual || TASA_CREDITO_ANUAL,
+            fechaInicio
+        );
+
+        for (const cuota of cuotas) {
+            await pool.query(
+                `INSERT INTO credito_cuotas
+                    (solicitud_id, numero, fecha_vencimiento, capital,
+                     interes, cuota, saldo, estado)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, 'PENDIENTE')
+                 ON CONFLICT (solicitud_id, numero) DO NOTHING`,
+                [
+                    solicitud.id,
+                    cuota.numero,
+                    cuota.fechaVencimiento,
+                    cuota.capital,
+                    cuota.interes,
+                    cuota.cuota,
+                    cuota.saldo
+                ]
+            );
+        }
+
+        const creadas = await pool.query(
+            `SELECT * FROM credito_cuotas
+             WHERE solicitud_id = $1
+             ORDER BY numero ASC`,
+            [solicitud.id]
+        );
+        return creadas.rows;
+    }
+
+    async function calcularResumenVentasCredito() {
+        const mensual = await pool.query(`
+            SELECT to_char(
+                       date_trunc(
+                           'month',
+                           (creado_en AT TIME ZONE 'America/Lima')
+                       ),
+                       'YYYY-MM'
+                   ) AS mes,
+                   COALESCE(SUM(total), 0) AS ventas,
+                   COUNT(*)::int AS comprobantes
+            FROM pedidos
+            WHERE upper(estado) LIKE 'ENTREGADO%'
+              AND (creado_en AT TIME ZONE 'America/Lima') >=
+                  date_trunc('month', NOW() AT TIME ZONE 'America/Lima') -
+                  INTERVAL '5 months'
+            GROUP BY 1
+            ORDER BY 1
+        `);
+
+        const ultimo = await pool.query(`
+            SELECT COUNT(*)::int AS comprobantes,
+                   COALESCE(SUM(total), 0) AS ventas,
+                   COALESCE(AVG(total), 0) AS ticket
+            FROM pedidos
+            WHERE upper(estado) LIKE 'ENTREGADO%'
+              AND creado_en >= NOW() - INTERVAL '30 days'
+        `);
+
+        const porMes = new Map(mensual.rows.map((r) => [r.mes, r]));
+        const nombres = [
+            'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun',
+            'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'
+        ];
+        const ahora = new Date();
+        const ventasPorMes = [];
+        for (let i = 5; i >= 0; i -= 1) {
+            const fechaMes = new Date(Date.UTC(
+                ahora.getUTCFullYear(),
+                ahora.getUTCMonth() - i,
+                1
+            ));
+            const mes = `${fechaMes.getUTCFullYear()}-${
+                String(fechaMes.getUTCMonth() + 1).padStart(2, '0')
+            }`;
+            const fila = porMes.get(mes);
+            ventasPorMes.push({
+                mes,
+                etiqueta: `${nombres[fechaMes.getUTCMonth()]} ${fechaMes.getUTCFullYear()}`,
+                ventas: round2(fila ? fila.ventas : 0),
+                comprobantes: fila ? Number(fila.comprobantes || 0) : 0
+            });
+        }
+
+        const u = ultimo.rows[0] || {};
+        return {
+            ventasPorMes,
+            comprobantesTotal: ventasPorMes.reduce(
+                (acumulado, m) => acumulado + m.comprobantes,
+                0
+            ),
+            ventasUltimoMes: round2(u.ventas),
+            pedidosUltimoMes: Number(u.comprobantes || 0),
+            ticketPromedio: round2(u.ticket)
         };
     }
 
@@ -1753,19 +2519,62 @@ function crearApp(pool, opciones = {}) {
                                    THEN p.total ELSE 0 END), 0) AS total_entregado,
                 COALESCE(SUM(CASE WHEN upper(p.estado) LIKE 'ENTREGADO%'
                                    AND upper(p.tipo_pago) LIKE '%QR%'
-                                   THEN p.total ELSE 0 END), 0) AS total_qr,
+                                   AND upper(p.tipo_entrega) = 'DELIVERY'
+                                   THEN p.total ELSE 0 END), 0) AS total_qr_contraentrega,
+                COALESCE(SUM(CASE WHEN upper(p.estado) LIKE 'ENTREGADO%'
+                                   AND upper(p.tipo_pago) LIKE '%QR%'
+                                   AND upper(p.tipo_entrega) <> 'DELIVERY'
+                                   THEN p.total ELSE 0 END), 0) AS total_qr_recojo,
                 COALESCE(SUM(CASE WHEN upper(p.estado) LIKE 'ENTREGADO%'
                                    AND upper(p.tipo_pago) LIKE '%EFECTIVO%'
                                    THEN p.total ELSE 0 END), 0) AS total_efectivo
             FROM pedidos p
-            WHERE p.creado_en::date = $1::date
+            WHERE (p.creado_en AT TIME ZONE 'America/Lima')::date = $1::date
         `, [fecha]);
 
         const abonos = await pool.query(`
             SELECT COALESCE(SUM(monto), 0) AS total_abonos
             FROM pagos
-            WHERE estado = 'CONFIRMADO'
-              AND creado_en::date = $1::date
+            WHERE upper(estado) = 'CONFIRMADO'
+              AND (
+                  COALESCE(confirmado_en, creado_en) AT TIME ZONE 'America/Lima'
+              )::date = $1::date
+        `, [fecha]);
+
+        // Detalle de abonos confirmados por el núcleo del banco.
+        const abonosDetalle = await pool.query(`
+            SELECT pg.id, pg.pedido_id, pg.monto, pg.referencia,
+                   pg.nro_operacion_banco,
+                   COALESCE(pg.confirmado_en, pg.creado_en) AS fecha_abono,
+                   p.numero_orden, p.tipo_pago, p.tipo_entrega,
+                   p.creado_en AS pedido_creado_en
+            FROM pagos pg
+            LEFT JOIN pedidos p ON p.id = pg.pedido_id
+            WHERE upper(pg.estado) = 'CONFIRMADO'
+              AND (
+                  COALESCE(pg.confirmado_en, pg.creado_en) AT TIME ZONE 'America/Lima'
+              )::date = $1::date
+            ORDER BY COALESCE(pg.confirmado_en, pg.creado_en) ASC, pg.id ASC
+        `, [fecha]);
+
+        // Pedidos QR del día y su último pago asociado.
+        const pedidosQr = await pool.query(`
+            SELECT p.id, p.numero_orden, p.total, p.estado,
+                   p.tipo_entrega, p.tipo_pago,
+                   pg.id AS pago_id, pg.estado AS pago_estado,
+                   pg.monto AS pago_monto, pg.nro_operacion_banco,
+                   pg.referencia AS pago_referencia
+            FROM pedidos p
+            LEFT JOIN LATERAL (
+                SELECT id, estado, monto, nro_operacion_banco, referencia
+                FROM pagos
+                WHERE pedido_id = p.id
+                ORDER BY creado_en DESC
+                LIMIT 1
+            ) pg ON TRUE
+            WHERE (p.creado_en AT TIME ZONE 'America/Lima')::date = $1::date
+              AND upper(p.tipo_pago) LIKE '%QR%'
+            ORDER BY p.id ASC
         `, [fecha]);
 
         const cierre = await pool.query(
@@ -1773,22 +2582,124 @@ function crearApp(pool, opciones = {}) {
             [fecha]
         );
 
-        const v = ventas.rows[0];
-        const totalQr = round2(v.total_qr);
-        const totalAbonos = round2(abonos.rows[0].total_abonos);
+        const v = ventas.rows[0] || {};
+        const totalQrRecojo = round2(v.total_qr_recojo);
+        const totalQrContraentrega = round2(v.total_qr_contraentrega);
+        const totalQr = round2(totalQrRecojo + totalQrContraentrega);
+        const totalAbonos = round2(abonos.rows[0]?.total_abonos);
         const abonosBanco = cierre.rowCount
             ? round2(cierre.rows[0].total_abonos)
             : totalAbonos;
+
+        const idsPedidosQr = new Set(
+            pedidosQr.rows
+                .filter((p) => Number.isInteger(Number(p.id)))
+                .map((p) => Number(p.id))
+        );
+
+        const pedidosSinAbono = pedidosQr.rows
+            .filter((p) => {
+                if (!Number.isInteger(Number(p.id))) return false;
+                const estado = String(p.estado || '').toUpperCase();
+                if (!estado.startsWith('ENTREGADO')) return false;
+                const pagoConfirmado = String(p.pago_estado || '').toUpperCase() ===
+                    'CONFIRMADO' && Boolean(p.nro_operacion_banco);
+                const montoPago = Number(p.pago_monto);
+                const montoPedido = Number(p.total);
+                const montoCoincide = Number.isFinite(montoPago) &&
+                    Number.isFinite(montoPedido) &&
+                    Math.abs(montoPago - montoPedido) <= 0.009;
+                return !pagoConfirmado || !montoCoincide;
+            })
+            .map((p) => {
+                const montoPedido = round2(p.total);
+                const montoAbono = p.pago_monto === null || p.pago_monto === undefined
+                    ? null
+                    : round2(p.pago_monto);
+                let motivo = 'Pedido QR entregado sin abono confirmado por el banco';
+                if (String(p.pago_estado || '').toUpperCase() === 'CONFIRMADO' &&
+                    montoAbono !== null &&
+                    Math.abs(montoAbono - montoPedido) > 0.009
+                ) {
+                    motivo = 'El abono confirmado no coincide con el total del pedido';
+                }
+                return {
+                    pedidoId: Number(p.id),
+                    numeroOrden: p.numero_orden || '',
+                    total: montoPedido,
+                    estado: p.estado || '',
+                    tipoEntrega: p.tipo_entrega || 'RECOJO',
+                    pagoId: p.pago_id === null || p.pago_id === undefined
+                        ? null
+                        : Number(p.pago_id),
+                    pagoEstado: p.pago_estado || null,
+                    montoAbono,
+                    referencia: p.pago_referencia || null,
+                    motivo,
+                    diferencia: montoAbono === null
+                        ? montoPedido
+                        : round2(montoPedido - montoAbono)
+                };
+            });
+
+        const abonosSinPedido = abonosDetalle.rows
+            .filter((p) => Number.isInteger(Number(p.id)) && Number.isFinite(Number(p.monto)))
+            .filter((p) => {
+                const pedidoId = Number(p.pedido_id);
+                if (!Number.isInteger(pedidoId) || !idsPedidosQr.has(pedidoId)) {
+                    return true;
+                }
+                const tipoPago = String(p.tipo_pago || '').toUpperCase();
+                return !tipoPago.includes('QR');
+            })
+            .map((p) => {
+                const pedidoId = Number.isInteger(Number(p.pedido_id))
+                    ? Number(p.pedido_id)
+                    : null;
+                const tienePedido = Boolean(p.numero_orden);
+                return {
+                    pagoId: Number(p.id),
+                    pedidoId,
+                    numeroOrden: p.numero_orden || null,
+                    referencia: p.referencia || '',
+                    monto: round2(p.monto),
+                    nroOperacionBanco: p.nro_operacion_banco || null,
+                    fechaAbono: p.fecha_abono || null,
+                    motivo: tienePedido
+                        ? 'Abono confirmado de un pedido que no pertenece a la caja QR del día'
+                        : 'Abono confirmado sin pedido asociado'
+                };
+            });
+
+        const totalPedidosSinAbono = round2(
+            pedidosSinAbono.reduce((acumulado, p) => acumulado + Number(p.total || 0), 0)
+        );
+        const totalAbonosSinPedido = round2(
+            abonosSinPedido.reduce((acumulado, p) => acumulado + Number(p.monto || 0), 0)
+        );
+        const cantidadDiferencias = pedidosSinAbono.length + abonosSinPedido.length;
+        const diferencia = round2(totalQr - totalAbonos);
+        const requiereJustificacion = cantidadDiferencias > 0 ||
+            Math.abs(diferencia) > 0.009;
+
         return {
             fecha,
             pedidos: Number(v.pedidos || 0),
             totalVentas: round2(v.total_ventas),
             totalEntregado: round2(v.total_entregado),
+            totalQrRecojo,
+            totalQrContraentrega,
             totalQr,
             totalEfectivo: round2(v.total_efectivo),
             totalAbonos,
             abonosBanco,
-            diferencia: round2(totalQr - abonosBanco),
+            diferencia,
+            cantidadDiferencias,
+            totalPedidosSinAbono,
+            totalAbonosSinPedido,
+            requiereJustificacion,
+            pedidosSinAbono,
+            abonosSinPedido,
             cierre: cierre.rowCount ? mapCierre(cierre.rows[0]) : null
         };
     }
@@ -1819,7 +2730,7 @@ function crearApp(pool, opciones = {}) {
     });
 
     app.post('/api/caja/cerrar', ...protegerAdmin('cajero', 'dueno'), async (req, res) => {
-        const { fecha, abonosBanco, justificacion } = req.body || {};
+        const { fecha, justificacion } = req.body || {};
         const fechaFinal = fecha ? String(fecha) : hoyISO();
         if (!esFechaISO(fechaFinal)) {
             return res.status(400).json({ error: 'La fecha debe tener formato YYYY-MM-DD' });
@@ -1827,15 +2738,21 @@ function crearApp(pool, opciones = {}) {
 
         try {
             const resumen = await calcularCierre(fechaFinal);
-            const abonos = Number.isFinite(Number(abonosBanco))
-                ? round2(abonosBanco)
-                : resumen.totalAbonos;
-            const diferencia = round2(resumen.totalQr - abonos);
+            // La conciliación usa exclusivamente los abonos confirmados por
+            // el núcleo del Banco Andino; no un total digitado por el cajero.
+            const abonos = resumen.totalAbonos;
+            const diferencia = resumen.diferencia;
             const nota = String(justificacion || '').trim();
 
-            if (Math.abs(diferencia) > 0.009 && nota === '') {
+            if (resumen.requiereJustificacion && nota === '') {
                 return res.status(400).json({
-                    error: 'Hay una diferencia entre ventas QR y abonos del banco. Escribe una justificación para cerrar.'
+                    error: 'Hay diferencias entre los pedidos QR y los abonos confirmados. ' +
+                        'Escribe una justificación para cerrar la caja.',
+                    codigo: 'DIFERENCIAS_SIN_JUSTIFICAR',
+                    cantidadDiferencias: resumen.cantidadDiferencias,
+                    diferencia,
+                    totalPedidosSinAbono: resumen.totalPedidosSinAbono,
+                    totalAbonosSinPedido: resumen.totalAbonosSinPedido
                 });
             }
 
@@ -1868,33 +2785,60 @@ function crearApp(pool, opciones = {}) {
                 req.usuario ? req.usuario.id : null
             ]);
 
-            res.status(201).json({ ok: true, cierre: mapCierre(result.rows[0]) });
+            res.status(201).json({
+                ok: true,
+                cierre: mapCierre(result.rows[0]),
+                conciliacion: {
+                    totalQrRecojo: resumen.totalQrRecojo,
+                    totalQrContraentrega: resumen.totalQrContraentrega,
+                    totalQr: resumen.totalQr,
+                    totalEfectivo: resumen.totalEfectivo,
+                    totalAbonos: resumen.totalAbonos,
+                    diferencia: resumen.diferencia,
+                    cantidadDiferencias: resumen.cantidadDiferencias,
+                    pedidosSinAbono: resumen.pedidosSinAbono,
+                    abonosSinPedido: resumen.abonosSinPedido
+                }
+            });
         } catch (err) {
             console.error('Error al cerrar caja:', err);
             res.status(500).json({ error: 'Error al cerrar la caja' });
         }
     });
 
-    app.get('/api/credito/resumen', ...protegerAdmin('dueno'), async (_req, res) => {
+    app.get('/api/credito/resumen', ...protegerAdmin('dueno'), async (req, res) => {
         try {
-            const ventas = await pool.query(`
-                SELECT
-                    COUNT(*) AS pedidos,
-                    COALESCE(SUM(total), 0) AS ventas,
-                    COALESCE(AVG(total), 0) AS ticket
-                FROM pedidos
-                WHERE upper(estado) LIKE 'ENTREGADO%'
-                  AND creado_en >= NOW() - INTERVAL '30 days'
-            `);
-            const solicitudes = await pool.query(
-                `SELECT * FROM solicitudes_credito ORDER BY creado_en DESC LIMIT 20`
+            const usuarioId = authActiva && req.usuario ? req.usuario.id : null;
+            const base = await calcularResumenVentasCredito();
+            const solicitudesRes = await pool.query(
+                usuarioId
+                    ? `SELECT * FROM solicitudes_credito
+                       WHERE usuario_id = $1
+                       ORDER BY creado_en DESC LIMIT 20`
+                    : `SELECT * FROM solicitudes_credito
+                       ORDER BY creado_en DESC LIMIT 20`,
+                usuarioId ? [usuarioId] : []
             );
-            const v = ventas.rows[0];
+            const solicitudes = solicitudesRes.rows.map(mapSolicitud);
+
+            // Se genera el cronograma de forma perezosa para los créditos
+            // aprobados antes de esta versión.
+            const activa = solicitudesRes.rows.find((s) =>
+                ['APROBADO', 'DESEMBOLSADO'].includes(String(s.estado || '').toUpperCase())
+            );
+            let cronograma = null;
+            if (activa) {
+                const cuotas = await asegurarCronograma(activa);
+                cronograma = mapCronograma(activa, cuotas);
+            }
+
             res.json({
-                ventasUltimoMes: round2(v.ventas),
-                pedidosUltimoMes: Number(v.pedidos || 0),
-                ticketPromedio: round2(v.ticket),
-                solicitudes: solicitudes.rows.map(mapSolicitud)
+                ...base,
+                tasaAnual: TASA_CREDITO_ANUAL,
+                plazosDisponibles: PLAZOS_CREDITO,
+                solicitudActiva: activa ? solicitudes.find((s) => s.id === activa.id) : null,
+                cronograma,
+                solicitudes
             });
         } catch (err) {
             console.error('Error al obtener resumen de crédito:', err);
@@ -1902,10 +2846,17 @@ function crearApp(pool, opciones = {}) {
         }
     });
 
-    app.get('/api/credito/solicitudes', ...protegerAdmin('dueno'), async (_req, res) => {
+    app.get('/api/credito/solicitudes', ...protegerAdmin('dueno'), async (req, res) => {
         try {
+            const usuarioId = authActiva && req.usuario ? req.usuario.id : null;
             const result = await pool.query(
-                `SELECT * FROM solicitudes_credito ORDER BY creado_en DESC LIMIT 30`
+                usuarioId
+                    ? `SELECT * FROM solicitudes_credito
+                       WHERE usuario_id = $1
+                       ORDER BY creado_en DESC LIMIT 30`
+                    : `SELECT * FROM solicitudes_credito
+                       ORDER BY creado_en DESC LIMIT 30`,
+                usuarioId ? [usuarioId] : []
             );
             res.json(result.rows.map(mapSolicitud));
         } catch (err) {
@@ -1914,52 +2865,123 @@ function crearApp(pool, opciones = {}) {
         }
     });
 
+    // Simulación de cuota. No crea la solicitud ni comparte datos.
+    app.post('/api/credito/cuota', ...protegerAdmin('dueno'), async (req, res) => {
+        const { monto, plazoMeses } = req.body || {};
+        const montoFinal = Number(monto);
+        const plazo = Number(plazoMeses);
+
+        if (!Number.isFinite(montoFinal) || montoFinal <= 0) {
+            return res.status(400).json({ error: 'El monto debe ser mayor a 0' });
+        }
+        if (!Number.isInteger(plazo) || !PLAZOS_CREDITO.includes(plazo)) {
+            return res.status(400).json({
+                error: `El plazo debe ser uno de: ${PLAZOS_CREDITO.join(', ')} meses`
+            });
+        }
+
+        const cotizacion = calcularCuotaCredito(
+            montoFinal,
+            plazo,
+            TASA_CREDITO_ANUAL
+        );
+        const cronograma = construirCronogramaCredito(
+            montoFinal,
+            plazo,
+            TASA_CREDITO_ANUAL,
+            new Date()
+        );
+
+        res.json({
+            ...cotizacion,
+            cronograma
+        });
+    });
+
     app.post('/api/credito/solicitudes', ...protegerAdmin('dueno'), async (req, res) => {
-        const { montoSolicitado, autorizaCompartir } = req.body || {};
+        const {
+            montoSolicitado, plazoMeses, autorizaCompartir, finalidad
+        } = req.body || {};
         const monto = Number(montoSolicitado);
+        const plazo = Number(plazoMeses);
 
         if (!Number.isFinite(monto) || monto <= 0) {
             return res.status(400).json({ error: 'El monto solicitado debe ser mayor a 0' });
         }
+        if (!Number.isInteger(plazo) || !PLAZOS_CREDITO.includes(plazo)) {
+            return res.status(400).json({
+                error: `El plazo debe ser uno de: ${PLAZOS_CREDITO.join(', ')} meses`
+            });
+        }
         if (autorizaCompartir !== true) {
             return res.status(400).json({
-                error: 'Debes autorizar el envío del resumen de ventas al banco.'
+                error: 'Debes autorizar expresamente el envío del resumen de ventas al banco.'
             });
         }
 
         try {
-            const ventas = await pool.query(`
-                SELECT COALESCE(SUM(total), 0) AS ventas
-                FROM pedidos
-                WHERE upper(estado) LIKE 'ENTREGADO%'
-                  AND creado_en >= NOW() - INTERVAL '30 days'
-            `);
-            const ventasUltimoMes = round2(ventas.rows[0].ventas);
+            const resumen = await calcularResumenVentasCredito();
+            const cotizacion = calcularCuotaCredito(
+                monto,
+                plazo,
+                TASA_CREDITO_ANUAL
+            );
+
+            // Solo se comparte el agregado mensual: nunca nombres, correos,
+            // teléfonos ni direcciones de clientes.
+            const resumenCompartido = {
+                generadoEn: new Date().toISOString(),
+                ventasPorMes: resumen.ventasPorMes,
+                comprobantesTotal: resumen.comprobantesTotal,
+                ventasUltimoMes: resumen.ventasUltimoMes,
+                pedidosUltimoMes: resumen.pedidosUltimoMes,
+                ticketPromedio: resumen.ticketPromedio
+            };
 
             const result = await pool.query(`
                 INSERT INTO solicitudes_credito
                     (usuario_id, monto_solicitado, ventas_ultimo_mes,
-                     autoriza_compartir, estado)
-                VALUES ($1, $2, $3, TRUE, 'ENVIADO')
+                     autoriza_compartir, estado, plazo_meses, tasa_anual,
+                     cuota_mensual, total_pagar, finalidad, resumen_compartido)
+                VALUES ($1, $2, $3, TRUE, 'ENVIADO', $4, $5, $6, $7, $8, $9)
                 RETURNING *
             `, [
                 req.usuario ? req.usuario.id : null,
                 round2(monto),
-                ventasUltimoMes
+                resumen.ventasUltimoMes,
+                plazo,
+                TASA_CREDITO_ANUAL,
+                cotizacion.cuotaMensual,
+                cotizacion.totalPagar,
+                String(finalidad || 'Segunda freidora').slice(0, 200),
+                JSON.stringify(resumenCompartido)
             ]);
 
-            res.status(201).json(mapSolicitud(result.rows[0]));
+            res.status(201).json({
+                ...mapSolicitud(result.rows[0]),
+                resumenCompartido
+            });
         } catch (err) {
             console.error('Error al solicitar crédito:', err);
             res.status(500).json({ error: 'Error al registrar la solicitud de crédito' });
         }
     });
 
-    app.post('/api/credito/solicitudes/:id/simular', ...protegerAdmin('dueno'), async (req, res) => {
+    // Decisión del comité desde la web del banco. No se expone en la app
+    // del dueño: requiere el token del comité.
+    app.post('/api/credito/solicitudes/:id/decision', async (req, res) => {
+        const token = String(req.headers['x-comite-token'] || '');
+        if (token !== COMITE_CREDITO_TOKEN) {
+            return res.status(403).json({
+                error: 'La decisión del crédito solo puede registrarla el comité del banco'
+            });
+        }
+
         const id = Number(req.params.id);
         const { estado, observacion } = req.body || {};
         const estadosValidos = new Set([
-            'EN_EVALUACION', 'APROBADO', 'CONDICIONADO', 'RECHAZADO', 'DESEMBOLSADO'
+            'EN_EVALUACION', 'APROBADO', 'CONDICIONADO',
+            'RECHAZADO', 'DESEMBOLSADO'
         ]);
         const estadoFinal = String(estado || '').toUpperCase();
 
@@ -1973,7 +2995,15 @@ function crearApp(pool, opciones = {}) {
         try {
             const result = await pool.query(`
                 UPDATE solicitudes_credito
-                SET estado = $1, observacion = $2, actualizado_en = NOW()
+                SET estado = $1,
+                    observacion = $2,
+                    decidido_en = CASE
+                        WHEN $1 IN ('APROBADO', 'CONDICIONADO', 'RECHAZADO')
+                        THEN NOW() ELSE decidido_en END,
+                    desembolsado_en = CASE
+                        WHEN $1 = 'DESEMBOLSADO'
+                        THEN NOW() ELSE desembolsado_en END,
+                    actualizado_en = NOW()
                 WHERE id = $3
                 RETURNING *
             `, [estadoFinal, String(observacion || ''), id]);
@@ -1981,10 +3011,118 @@ function crearApp(pool, opciones = {}) {
             if (!result.rowCount) {
                 return res.status(404).json({ error: 'Solicitud no encontrada' });
             }
-            res.json(mapSolicitud(result.rows[0]));
+
+            const solicitud = result.rows[0];
+            let cronograma = null;
+            if (['APROBADO', 'DESEMBOLSADO'].includes(estadoFinal)) {
+                const cuotas = await asegurarCronograma(solicitud);
+                cronograma = mapCronograma(solicitud, cuotas);
+            }
+
+            res.json({
+                solicitud: mapSolicitud(solicitud),
+                cronograma
+            });
         } catch (err) {
-            console.error('Error al simular crédito:', err);
-            res.status(500).json({ error: 'Error al actualizar la solicitud' });
+            console.error('Error al registrar la decisión del comité:', err);
+            res.status(500).json({ error: 'Error al registrar la decisión del crédito' });
+        }
+    });
+
+    app.post('/api/credito/cuotas/:id/pagar', ...protegerAdmin('dueno'), async (req, res) => {
+        const id = Number(req.params.id);
+        if (!Number.isInteger(id) || id <= 0) {
+            return res.status(400).json({ error: 'La cuota no es válida' });
+        }
+
+        try {
+            const cuotaRes = await pool.query(`
+                SELECT c.*, s.usuario_id, s.estado AS solicitud_estado,
+                       s.monto_solicitado
+                FROM credito_cuotas c
+                JOIN solicitudes_credito s ON s.id = c.solicitud_id
+                WHERE c.id = $1
+                LIMIT 1
+            `, [id]);
+
+            if (!cuotaRes.rowCount) {
+                return res.status(404).json({ error: 'Cuota no encontrada' });
+            }
+
+            const fila = cuotaRes.rows[0];
+            if (authActiva && req.usuario && fila.usuario_id &&
+                Number(fila.usuario_id) !== Number(req.usuario.id)
+            ) {
+                return res.status(403).json({ error: 'Esta cuota no pertenece a tu crédito' });
+            }
+
+            const estadoSolicitud = String(fila.solicitud_estado || '').toUpperCase();
+            if (!['APROBADO', 'DESEMBOLSADO'].includes(estadoSolicitud)) {
+                return res.status(409).json({
+                    error: 'El crédito aún no está activo para pagar cuotas',
+                    codigo: 'CREDITO_NO_ACTIVO'
+                });
+            }
+
+            const estadoCuota = String(fila.estado || '').toUpperCase();
+            if (estadoCuota === 'PAGADA') {
+                return res.json({
+                    ok: true,
+                    yaPagada: true,
+                    cuota: mapCuota(fila)
+                });
+            }
+
+            let respuestaBanco;
+            try {
+                respuestaBanco = await nucleoBanco.confirmarAbono({
+                    referencia: `CREDITO-${id}`,
+                    monto: fila.cuota,
+                    estado: 'PENDIENTE'
+                });
+            } catch (errBanco) {
+                console.error('Error al consultar el banco para la cuota:', errBanco);
+                return res.status(503).json({
+                    error: 'No se pudo confirmar el pago con el banco. La cuota sigue pendiente.',
+                    codigo: 'BANCO_NO_DISPONIBLE'
+                });
+            }
+
+            if (!respuestaBanco || respuestaBanco.confirmado !== true) {
+                return res.status(409).json({
+                    error: (respuestaBanco && respuestaBanco.mensaje) ||
+                        'El banco no confirmó el pago de la cuota',
+                    codigo: (respuestaBanco && respuestaBanco.codigo) ||
+                        'PAGO_CUOTA_NO_CONFIRMADO'
+                });
+            }
+
+            const update = await pool.query(`
+                UPDATE credito_cuotas
+                SET estado = 'PAGADA',
+                    pagado_en = NOW(),
+                    nro_operacion_banco = $1
+                WHERE id = $2
+                  AND upper(estado) IN ('PENDIENTE', 'VENCIDA')
+                RETURNING *
+            `, [respuestaBanco.nroOperacionBanco, id]);
+
+            if (!update.rowCount) {
+                return res.status(409).json({
+                    error: 'La cuota cambió de estado. Actualiza el cronograma.',
+                    codigo: 'CUOTA_YA_PROCESADA'
+                });
+            }
+
+            res.json({
+                ok: true,
+                cuota: mapCuota(update.rows[0]),
+                confirmadoPorBanco: true,
+                banco: respuestaBanco.banco || 'BANCO_ANDINO'
+            });
+        } catch (err) {
+            console.error('Error al pagar cuota:', err);
+            res.status(500).json({ error: 'Error al registrar el pago de la cuota' });
         }
     });
 
@@ -2021,39 +3159,113 @@ function crearApp(pool, opciones = {}) {
         }
     });
 
-    app.get('/api/analitica/tablero', ...protegerAdmin('dueno'), async (_req, res) => {
+    app.get('/api/analitica/tablero', ...protegerAdmin('dueno'), async (req, res) => {
         try {
-            const resumen = await pool.query(`
-                SELECT
-                    COUNT(*) AS pedidos,
-                    COALESCE(SUM(total), 0) AS ventas,
-                    COALESCE(AVG(total), 0) AS ticket_promedio,
-                    COALESCE(SUM(CASE WHEN upper(tipo_pago) LIKE '%QR%'
-                                       THEN total ELSE 0 END), 0) AS total_qr,
-                    COALESCE(SUM(CASE WHEN upper(tipo_pago) LIKE '%EFECTIVO%'
-                                       THEN total ELSE 0 END), 0) AS total_efectivo
-                FROM pedidos
-                WHERE upper(estado) LIKE 'ENTREGADO%'
-            `);
+            const fecha = req.query.fecha ? String(req.query.fecha) : hoyISO();
+            if (!esFechaISO(fecha)) {
+                return res.status(400).json({ error: 'La fecha debe tener formato YYYY-MM-DD' });
+            }
+            const fechaAnterior = restarDiasISO(fecha, 7);
+
+            async function datosDia(dia) {
+                const resumen = await pool.query(`
+                    SELECT
+                        COUNT(*) FILTER (
+                            WHERE upper(p.estado) LIKE 'ENTREGADO%'
+                        )::int AS pedidos,
+                        COALESCE(SUM(p.total) FILTER (
+                            WHERE upper(p.estado) LIKE 'ENTREGADO%'
+                        ), 0) AS ventas,
+                        COALESCE(AVG(p.total) FILTER (
+                            WHERE upper(p.estado) LIKE 'ENTREGADO%'
+                        ), 0) AS ticket_promedio,
+                        COALESCE(SUM(CASE WHEN upper(p.estado) LIKE 'ENTREGADO%'
+                                           AND upper(p.tipo_pago) LIKE '%QR%'
+                                           THEN p.total ELSE 0 END), 0) AS total_qr,
+                        COALESCE(SUM(CASE WHEN upper(p.estado) LIKE 'ENTREGADO%'
+                                           AND upper(p.tipo_pago) LIKE '%EFECTIVO%'
+                                           THEN p.total ELSE 0 END), 0) AS total_efectivo,
+                        COALESCE(AVG(EXTRACT(EPOCH FROM (ev.entregado_en - p.creado_en)) / 60.0)
+                            FILTER (
+                                WHERE ev.entregado_en IS NOT NULL
+                                  AND upper(p.estado) LIKE 'ENTREGADO%'
+                            ), 0) AS tiempo_medio
+                    FROM pedidos p
+                    LEFT JOIN LATERAL (
+                        SELECT MAX(e.fecha_hora) AS entregado_en
+                        FROM eventos_pedido e
+                        WHERE e.pedido_id = p.id
+                          AND upper(e.estado) LIKE 'ENTREGADO%'
+                    ) ev ON TRUE
+                    WHERE (p.creado_en AT TIME ZONE 'America/Lima')::date = $1::date
+                `, [dia]);
+
+                const merma = await pool.query(`
+                    SELECT COALESCE(SUM(sobrante), 0)::int AS merma
+                    FROM produccion
+                    WHERE fecha = $1::date
+                `, [dia]);
+
+                const r = resumen.rows[0] || {};
+                const totalQr = parseFloat(r.total_qr || 0);
+                const totalEfectivo = parseFloat(r.total_efectivo || 0);
+                const totalPagos = totalQr + totalEfectivo;
+                return {
+                    fecha: dia,
+                    ventas: round2(r.ventas),
+                    pedidos: Number(r.pedidos || 0),
+                    ticketPromedio: round2(r.ticket_promedio),
+                    tiempoMedioEntregaMin: round2(r.tiempo_medio),
+                    mermaUnidades: Number(merma.rows[0]?.merma || 0),
+                    totalQr: round2(totalQr),
+                    totalEfectivo: round2(totalEfectivo),
+                    pagosDigitalesPct: totalPagos > 0
+                        ? Number(((totalQr / totalPagos) * 100).toFixed(1))
+                        : 0
+                };
+            }
+
+            const hoy = await datosDia(fecha);
+            const anterior = await datosDia(fechaAnterior);
+
+            const franjasRes = await pool.query(`
+                SELECT EXTRACT(HOUR FROM (p.creado_en AT TIME ZONE 'America/Lima'))::int AS hora,
+                       COUNT(*)::int AS pedidos,
+                       COALESCE(SUM(p.total), 0) AS ventas
+                FROM pedidos p
+                WHERE (p.creado_en AT TIME ZONE 'America/Lima')::date = $1::date
+                  AND upper(p.estado) LIKE 'ENTREGADO%'
+                GROUP BY 1
+                ORDER BY 1
+            `, [fecha]);
 
             const productos = await pool.query(`
-                SELECT nombre_producto, SUM(cantidad) AS unidades
-                FROM detalle_pedido
-                GROUP BY nombre_producto
+                SELECT d.nombre_producto,
+                       SUM(d.cantidad)::int AS unidades,
+                       COALESCE(SUM(d.subtotal), 0) AS ventas
+                FROM detalle_pedido d
+                JOIN pedidos p ON p.id = d.pedido_id
+                WHERE (p.creado_en AT TIME ZONE 'America/Lima')::date = $1::date
+                  AND upper(p.estado) LIKE 'ENTREGADO%'
+                GROUP BY d.nombre_producto
                 ORDER BY unidades DESC
                 LIMIT 5
-            `);
+            `, [fecha]);
 
             const porDia = await pool.query(`
-                SELECT to_char(creado_en::date, 'YYYY-MM-DD') AS fecha,
-                       COUNT(*) AS pedidos,
+                SELECT to_char(
+                           (creado_en AT TIME ZONE 'America/Lima')::date,
+                           'YYYY-MM-DD'
+                       ) AS fecha,
+                       COUNT(*)::int AS pedidos,
                        COALESCE(SUM(total), 0) AS total
                 FROM pedidos
                 WHERE upper(estado) LIKE 'ENTREGADO%'
-                  AND creado_en >= CURRENT_DATE - INTERVAL '6 days'
-                GROUP BY creado_en::date
-                ORDER BY creado_en::date
-            `);
+                  AND (creado_en AT TIME ZONE 'America/Lima')::date BETWEEN
+                      ($1::date - INTERVAL '6 days') AND $1::date
+                GROUP BY (creado_en AT TIME ZONE 'America/Lima')::date
+                ORDER BY (creado_en AT TIME ZONE 'America/Lima')::date
+            `, [fecha]);
 
             const porEstado = await pool.query(`
                 SELECT estado, COUNT(*) AS cantidad
@@ -2068,14 +3280,69 @@ function crearApp(pool, opciones = {}) {
                 FROM calificaciones
             `);
 
-            const r = resumen.rows[0];
-            const totalQr = parseFloat(r.total_qr || 0);
-            const totalEfectivo = parseFloat(r.total_efectivo || 0);
-            const totalPagos = totalQr + totalEfectivo;
+            const pronostico = await pool.query(`
+                SELECT COALESCE(AVG(ventas), 0) AS pronostico
+                FROM (
+                    SELECT (p.creado_en AT TIME ZONE 'America/Lima')::date AS dia,
+                           COALESCE(SUM(p.total), 0) AS ventas
+                    FROM pedidos p
+                    WHERE upper(p.estado) LIKE 'ENTREGADO%'
+                      AND (p.creado_en AT TIME ZONE 'America/Lima')::date >=
+                          ($1::date - INTERVAL '28 days')
+                      AND (p.creado_en AT TIME ZONE 'America/Lima')::date < $1::date
+                      AND EXTRACT(DOW FROM (p.creado_en AT TIME ZONE 'America/Lima')) =
+                          EXTRACT(DOW FROM $1::date)
+                    GROUP BY (p.creado_en AT TIME ZONE 'America/Lima')::date
+                ) dias
+            `, [fecha]);
+            const pronosticoVentas = round2(pronostico.rows[0]?.pronostico);
+
+            const horas = new Map(
+                franjasRes.rows.map((r) => [Number(r.hora), r])
+            );
+            const ventasPorFranja = FRANJAS_PRODUCCION.map((franja) => {
+                let ventas = 0;
+                let pedidos = 0;
+                for (let hora = franja.desde; hora <= franja.hasta; hora += 1) {
+                    const fila = horas.get(hora);
+                    if (!fila) continue;
+                    ventas += parseFloat(fila.ventas || 0);
+                    pedidos += Number(fila.pedidos || 0);
+                }
+                return {
+                    franja: franja.id,
+                    label: franja.label,
+                    ventas: round2(ventas),
+                    pedidos
+                };
+            });
+
+            const horasCubiertas = new Set();
+            FRANJAS_PRODUCCION.forEach((franja) => {
+                for (let hora = franja.desde; hora <= franja.hasta; hora += 1) {
+                    horasCubiertas.add(hora);
+                }
+            });
+            let ventasOtros = 0;
+            let pedidosOtros = 0;
+            for (const [hora, fila] of horas.entries()) {
+                if (horasCubiertas.has(hora)) continue;
+                ventasOtros += parseFloat(fila.ventas || 0);
+                pedidosOtros += Number(fila.pedidos || 0);
+            }
+            if (ventasOtros > 0 || pedidosOtros > 0) {
+                ventasPorFranja.push({
+                    franja: 'otros',
+                    label: 'Otros horarios',
+                    ventas: round2(ventasOtros),
+                    pedidos: pedidosOtros
+                });
+            }
 
             const dias = [];
-            for (let i = 6; i >= 0; i--) {
-                const d = new Date();
+            const baseDia = new Date(`${fecha}T00:00:00Z`);
+            for (let i = 6; i >= 0; i -= 1) {
+                const d = new Date(baseDia.getTime());
                 d.setUTCDate(d.getUTCDate() - i);
                 const key = d.toISOString().slice(0, 10);
                 const fila = porDia.rows.find((x) => x.fecha === key);
@@ -2086,26 +3353,51 @@ function crearApp(pool, opciones = {}) {
                 });
             }
 
+            const variacion = (actual, previo) => {
+                if (previo > 0) {
+                    return round2(((actual - previo) / previo) * 100);
+                }
+                return actual > 0 ? 100 : 0;
+            };
+
             res.json({
-                pedidos: Number(r.pedidos || 0),
-                ventas: parseFloat(r.ventas || 0),
-                ticketPromedio: parseFloat(r.ticket_promedio || 0),
-                totalQr,
-                totalEfectivo,
-                pagosDigitalesPct: totalPagos > 0
-                    ? Number(((totalQr / totalPagos) * 100).toFixed(1))
-                    : 0,
+                fecha,
+                hoy,
+                comparacion: {
+                    ...anterior,
+                    variacionVentasPct: variacion(hoy.ventas, anterior.ventas),
+                    variacionPedidosPct: variacion(hoy.pedidos, anterior.pedidos),
+                    variacionTicketPct: variacion(
+                        hoy.ticketPromedio,
+                        anterior.ticketPromedio
+                    )
+                },
+                pronostico: {
+                    ventas: pronosticoVentas,
+                    variacionVentasPct: variacion(hoy.ventas, pronosticoVentas)
+                },
+                ventasPorFranja,
                 topProductos: productos.rows.map((p) => ({
                     nombre: p.nombre_producto,
-                    unidades: Number(p.unidades || 0)
+                    unidades: Number(p.unidades || 0),
+                    ventas: round2(p.ventas)
                 })),
                 ventasPorDia: dias,
                 pedidosPorEstado: porEstado.rows.map((p) => ({
                     estado: p.estado,
                     cantidad: Number(p.cantidad || 0)
                 })),
-                calificacionPromedio: Number(parseFloat(calificaciones.rows[0].promedio || 0).toFixed(1)),
-                calificacionesCount: Number(calificaciones.rows[0].total || 0)
+                calificacionPromedio: Number(
+                    parseFloat(calificaciones.rows[0]?.promedio || 0).toFixed(1)
+                ),
+                calificacionesCount: Number(calificaciones.rows[0]?.total || 0),
+                // Compatibilidad con las tarjetas anteriores del tablero.
+                pedidos: hoy.pedidos,
+                ventas: hoy.ventas,
+                ticketPromedio: hoy.ticketPromedio,
+                totalQr: hoy.totalQr,
+                totalEfectivo: hoy.totalEfectivo,
+                pagosDigitalesPct: hoy.pagosDigitalesPct
             });
         } catch (err) {
             console.error('Error al obtener tablero:', err);
@@ -2141,7 +3433,69 @@ function crearApp(pool, opciones = {}) {
         return franja ? franja.id : null;
     };
 
-    async function calcularProduccion(fecha) {
+    const horaLimaActual = () => {
+        const partes = new Intl.DateTimeFormat('en-CA', {
+            timeZone: 'America/Lima',
+            hour: '2-digit',
+            hour12: false
+        }).formatToParts(new Date());
+        const hora = partes.find((p) => p.type === 'hour');
+        return Number(hora ? hora.value : 0);
+    };
+
+    function seleccionarProximasFranjas(fechaFinal, franjas) {
+        if (fechaFinal !== hoyISO()) {
+            return { seleccionadas: franjas.slice(0, 3), sinMasFranjasHoy: false };
+        }
+
+        const hora = horaLimaActual();
+        const indice = franjas.findIndex((f) => {
+            const config = FRANJAS_PRODUCCION.find((x) => x.id === f.franja);
+            return config && hora <= config.hasta;
+        });
+
+        if (indice < 0) {
+            return { seleccionadas: [], sinMasFranjasHoy: true };
+        }
+        return {
+            seleccionadas: franjas.slice(indice, indice + 3),
+            sinMasFranjasHoy: false
+        };
+    }
+
+    async function guardarPronosticos(fechaFinal, franjas) {
+        for (const franja of franjas) {
+            try {
+                await pool.query(`
+                    INSERT INTO produccion
+                        (fecha, franja, sugerido, esperado, minimo, maximo,
+                         modelo, preparado, vendido, sobrante, actualizado_en)
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, 0, $8, 0, NOW())
+                    ON CONFLICT (fecha, franja) DO UPDATE SET
+                        sugerido = EXCLUDED.sugerido,
+                        esperado = EXCLUDED.esperado,
+                        minimo = EXCLUDED.minimo,
+                        maximo = EXCLUDED.maximo,
+                        modelo = EXCLUDED.modelo,
+                        vendido = EXCLUDED.vendido,
+                        actualizado_en = NOW()
+                `, [
+                    fechaFinal,
+                    franja.franja,
+                    franja.esperado,
+                    franja.esperado,
+                    franja.minimo,
+                    franja.maximo,
+                    MODELO_PRODUCCION,
+                    franja.vendido
+                ]);
+            } catch (err) {
+                console.warn('No se pudo guardar el pronóstico de producción:', err.message);
+            }
+        }
+    }
+
+    async function calcularProduccion(fecha, opciones = {}) {
         const info = await pool.query(
             `SELECT EXTRACT(DOW FROM $1::date)::int AS dow`,
             [fecha]
@@ -2149,46 +3503,78 @@ function crearApp(pool, opciones = {}) {
         const dow = info.rows[0].dow;
 
         const historico = await pool.query(`
-            SELECT EXTRACT(HOUR FROM p.creado_en)::int AS hora,
+            SELECT to_char(
+                       date_trunc(
+                           'week',
+                           (p.creado_en AT TIME ZONE 'America/Lima')
+                       )::date,
+                       'YYYY-MM-DD'
+                   ) AS semana,
+                   EXTRACT(HOUR FROM (p.creado_en AT TIME ZONE 'America/Lima'))::int AS hora,
                    SUM(d.cantidad)::int AS unidades
             FROM pedidos p
             JOIN detalle_pedido d ON d.pedido_id = p.id
             LEFT JOIN productos pr ON pr.id = d.producto_id
             WHERE upper(p.estado) LIKE 'ENTREGADO%'
-              AND p.creado_en >= CURRENT_DATE - INTERVAL '28 days'
-              AND EXTRACT(DOW FROM p.creado_en)::int = $1::int
+              AND (p.creado_en AT TIME ZONE 'America/Lima')::date >=
+                  ($1::date - INTERVAL '28 days')
+              AND (p.creado_en AT TIME ZONE 'America/Lima')::date < $1::date
+              AND EXTRACT(DOW FROM (p.creado_en AT TIME ZONE 'America/Lima')) = $2::int
               AND ${esPolloOCombo}
-            GROUP BY 1
-        `, [dow]);
+            GROUP BY 1, 2
+            ORDER BY 1, 2
+        `, [fecha, dow]);
 
-        const vendido = await pool.query(`
-            SELECT EXTRACT(HOUR FROM p.creado_en)::int AS hora,
+        const respaldo = await pool.query(`
+            SELECT EXTRACT(HOUR FROM (p.creado_en AT TIME ZONE 'America/Lima'))::int AS hora,
                    SUM(d.cantidad)::int AS unidades
             FROM pedidos p
             JOIN detalle_pedido d ON d.pedido_id = p.id
             LEFT JOIN productos pr ON pr.id = d.producto_id
-            WHERE p.creado_en::date = $1::date
+            WHERE upper(p.estado) LIKE 'ENTREGADO%'
+              AND (p.creado_en AT TIME ZONE 'America/Lima')::date >=
+                  ($1::date - INTERVAL '28 days')
+              AND (p.creado_en AT TIME ZONE 'America/Lima')::date < $1::date
+              AND ${esPolloOCombo}
+            GROUP BY 1
+        `, [fecha]);
+
+        const vendido = await pool.query(`
+            SELECT EXTRACT(HOUR FROM (p.creado_en AT TIME ZONE 'America/Lima'))::int AS hora,
+                   SUM(d.cantidad)::int AS unidades
+            FROM pedidos p
+            JOIN detalle_pedido d ON d.pedido_id = p.id
+            LEFT JOIN productos pr ON pr.id = d.producto_id
+            WHERE (p.creado_en AT TIME ZONE 'America/Lima')::date = $1::date
               AND upper(p.estado) NOT LIKE 'CANCELADO%'
               AND ${esPolloOCombo}
             GROUP BY 1
         `, [fecha]);
 
         const preparado = await pool.query(
-            `SELECT franja, preparado FROM produccion WHERE fecha = $1::date`,
+            `SELECT franja, preparado, sobrante
+             FROM produccion
+             WHERE fecha = $1::date`,
             [fecha]
         );
         const preparadoMap = new Map(
-            preparado.rows.map((r) => [r.franja, Number(r.preparado)])
+            preparado.rows.map((r) => [r.franja, r])
         );
 
+        const semanas = [...new Set(
+            historico.rows.map((r) => String(r.semana))
+        )].sort();
         const historicoPorFranja = new Map();
         for (const row of historico.rows) {
             const franja = franjaDeHora(row.hora);
             if (!franja) continue;
-            historicoPorFranja.set(
-                franja,
-                (historicoPorFranja.get(franja) || 0) + Number(row.unidades || 0)
+            const porSemana = historicoPorFranja.get(franja) || new Map();
+            const claveSemana = String(row.semana);
+            porSemana.set(
+                claveSemana,
+                (porSemana.get(claveSemana) || 0) + Number(row.unidades || 0)
             );
+            historicoPorFranja.set(franja, porSemana);
         }
 
         const vendidoPorFranja = new Map();
@@ -2201,30 +3587,91 @@ function crearApp(pool, opciones = {}) {
             );
         }
 
-        const franjas = FRANJAS_PRODUCCION.map((f) => {
-            const historicoUnidades = historicoPorFranja.get(f.id) || 0;
-            const promedioSemanal = historicoUnidades / 4;
-            const sugerido = Math.max(0, Math.ceil(promedioSemanal * 1.1));
-            const preparadoCantidad = preparadoMap.get(f.id) || 0;
+        const respaldoPorFranja = new Map();
+        for (const row of respaldo.rows) {
+            const franja = franjaDeHora(row.hora);
+            if (!franja) continue;
+            respaldoPorFranja.set(
+                franja,
+                (respaldoPorFranja.get(franja) || 0) + Number(row.unidades || 0)
+            );
+        }
+        const totalRespaldo = respaldo.rows.reduce(
+            (acumulado, row) => acumulado + Number(row.unidades || 0),
+            0
+        );
+        const baseDiaria = totalRespaldo / 28;
+        const basePorFranja = totalRespaldo > 0
+            ? Math.max(1, Math.round(baseDiaria / FRANJAS_PRODUCCION.length))
+            : 0;
+
+        const todasLasFranjas = FRANJAS_PRODUCCION.map((f) => {
+            const porSemana = historicoPorFranja.get(f.id) || new Map();
+            const valores = semanas.map((semana) => porSemana.get(semana) || 0);
+            let pronostico = pronosticarFranja(valores);
+            let usarRespaldo = false;
+
+            if (pronostico.esperado === 0 && totalRespaldo > 0) {
+                const unidadesRespaldo = respaldoPorFranja.get(f.id) || 0;
+                const promedioDiario = Math.max(
+                    basePorFranja,
+                    Math.ceil(unidadesRespaldo / 28)
+                );
+                const margen = Math.max(1, Math.round(promedioDiario * 0.2));
+                pronostico = {
+                    esperado: promedioDiario,
+                    minimo: Math.max(0, promedioDiario - margen),
+                    maximo: promedioDiario + margen,
+                    muestras: 0,
+                    confianzaPct: 25,
+                    modelo: MODELO_PRODUCCION
+                };
+                usarRespaldo = true;
+            }
+
+            const registro = preparadoMap.get(f.id);
+            const preparadoCantidad = Number(registro?.preparado || 0);
             const vendidoCantidad = vendidoPorFranja.get(f.id) || 0;
+            const sobranteGuardado = registro &&
+                Number.isInteger(Number(registro.sobrante))
+                ? Number(registro.sobrante)
+                : Math.max(0, preparadoCantidad - vendidoCantidad);
+
             return {
                 franja: f.id,
                 label: f.label,
-                sugerido,
+                sugerido: pronostico.esperado,
+                esperado: pronostico.esperado,
+                minimo: pronostico.minimo,
+                maximo: pronostico.maximo,
+                confianzaPct: pronostico.confianzaPct,
+                muestras: pronostico.muestras,
+                modelo: pronostico.modelo,
+                respaldo: usarRespaldo,
                 preparado: preparadoCantidad,
                 vendido: vendidoCantidad,
-                sobrante: Math.max(0, preparadoCantidad - vendidoCantidad)
+                sobrante: Math.max(0, sobranteGuardado)
             };
         });
+
+        const { seleccionadas, sinMasFranjasHoy } = opciones.soloProximas === false
+            ? { seleccionadas: todasLasFranjas, sinMasFranjasHoy: false }
+            : seleccionarProximasFranjas(fecha, todasLasFranjas);
 
         return {
             fecha,
             diaSemana: DIAS_SEMANA[dow] || '',
-            franjas,
-            totalSugerido: franjas.reduce((a, x) => a + x.sugerido, 0),
-            totalPreparado: franjas.reduce((a, x) => a + x.preparado, 0),
-            totalVendido: franjas.reduce((a, x) => a + x.vendido, 0),
-            totalSobrante: franjas.reduce((a, x) => a + x.sobrante, 0)
+            modelo: MODELO_PRODUCCION,
+            horizonte: 3,
+            sinMasFranjasHoy,
+            franjas: seleccionadas,
+            totalSugerido: seleccionadas.reduce((a, x) => a + x.esperado, 0),
+            totalEsperado: seleccionadas.reduce((a, x) => a + x.esperado, 0),
+            totalMinimo: seleccionadas.reduce((a, x) => a + x.minimo, 0),
+            totalMaximo: seleccionadas.reduce((a, x) => a + x.maximo, 0),
+            totalPreparado: seleccionadas.reduce((a, x) => a + x.preparado, 0),
+            totalVendido: seleccionadas.reduce((a, x) => a + x.vendido, 0),
+            totalSobrante: seleccionadas.reduce((a, x) => a + x.sobrante, 0)
         };
     }
 
@@ -2234,7 +3681,9 @@ function crearApp(pool, opciones = {}) {
             return res.status(400).json({ error: 'La fecha debe tener formato YYYY-MM-DD' });
         }
         try {
-            res.json(await calcularProduccion(fecha));
+            const calculo = await calcularProduccion(fecha);
+            await guardarPronosticos(fecha, calculo.franjas);
+            res.json(calculo);
         } catch (err) {
             console.error('Error al calcular producción:', err);
             res.status(500).json({ error: 'Error al calcular la producción sugerida' });
@@ -2242,10 +3691,12 @@ function crearApp(pool, opciones = {}) {
     });
 
     app.post('/api/produccion/preparado', ...protegerAdmin('cocina', 'dueno'), async (req, res) => {
-        const { fecha, franja, preparado } = req.body || {};
+        const { fecha, franja, preparado, sobrante } = req.body || {};
         const fechaFinal = fecha ? String(fecha) : hoyISO();
         const franjaFinal = String(franja || '');
         const cantidad = Number(preparado);
+        const tieneSobrante = sobrante !== undefined && sobrante !== null;
+        const sobranteNumero = Number(sobrante);
 
         if (!esFechaISO(fechaFinal)) {
             return res.status(400).json({ error: 'La fecha debe tener formato YYYY-MM-DD' });
@@ -2256,20 +3707,41 @@ function crearApp(pool, opciones = {}) {
         if (!Number.isInteger(cantidad) || cantidad < 0) {
             return res.status(400).json({ error: 'La cantidad preparada debe ser un entero mayor o igual a 0' });
         }
+        if (tieneSobrante &&
+            (!Number.isInteger(sobranteNumero) || sobranteNumero < 0)
+        ) {
+            return res.status(400).json({
+                error: 'La cantidad sobrante debe ser un entero mayor o igual a 0'
+            });
+        }
+        if (tieneSobrante && sobranteNumero > cantidad) {
+            return res.status(400).json({
+                error: 'La cantidad sobrante no puede superar la cantidad preparada'
+            });
+        }
 
         try {
-            const calculo = await calcularProduccion(fechaFinal);
+            const calculo = await calcularProduccion(fechaFinal, { soloProximas: false });
             const fila = calculo.franjas.find((f) => f.franja === franjaFinal);
             if (!fila) {
                 return res.status(400).json({ error: 'No se pudo calcular la franja' });
             }
 
+            const sobranteFinal = tieneSobrante
+                ? sobranteNumero
+                : Math.max(0, cantidad - fila.vendido);
+
             const result = await pool.query(`
                 INSERT INTO produccion
-                    (fecha, franja, sugerido, preparado, vendido, sobrante, actualizado_en)
-                VALUES ($1, $2, $3, $4, $5, $6, NOW())
+                    (fecha, franja, sugerido, esperado, minimo, maximo, modelo,
+                     preparado, vendido, sobrante, actualizado_en)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
                 ON CONFLICT (fecha, franja) DO UPDATE SET
                     sugerido = EXCLUDED.sugerido,
+                    esperado = EXCLUDED.esperado,
+                    minimo = EXCLUDED.minimo,
+                    maximo = EXCLUDED.maximo,
+                    modelo = EXCLUDED.modelo,
                     preparado = EXCLUDED.preparado,
                     vendido = EXCLUDED.vendido,
                     sobrante = EXCLUDED.sobrante,
@@ -2278,10 +3750,14 @@ function crearApp(pool, opciones = {}) {
             `, [
                 fechaFinal,
                 franjaFinal,
-                fila.sugerido,
+                fila.esperado,
+                fila.esperado,
+                fila.minimo,
+                fila.maximo,
+                MODELO_PRODUCCION,
                 cantidad,
                 fila.vendido,
-                Math.max(0, cantidad - fila.vendido)
+                sobranteFinal
             ]);
 
             const row = result.rows[0];
@@ -2290,7 +3766,11 @@ function crearApp(pool, opciones = {}) {
                 franja: {
                     franja: row.franja,
                     label: FRANJAS_PRODUCCION.find((f) => f.id === row.franja)?.label || row.franja,
-                    sugerido: row.sugerido,
+                    sugerido: row.esperado,
+                    esperado: row.esperado,
+                    minimo: row.minimo,
+                    maximo: row.maximo,
+                    modelo: row.modelo,
                     preparado: row.preparado,
                     vendido: row.vendido,
                     sobrante: row.sobrante
@@ -2585,15 +4065,21 @@ function crearApp(pool, opciones = {}) {
 
         try {
             const result = await pool.query(`
-                SELECT p.id, p.tipo_entrega, p.tienda_id, p.total, p.creado_en,
+                SELECT p.id, p.estado, p.tipo_entrega, p.tienda_id, p.total, p.creado_en,
                        p.latitud_entrega, p.longitud_entrega,
                        t.nombre AS tienda_nombre,
                        t.latitud AS tienda_latitud,
                        t.longitud AS tienda_longitud,
-                       u.correo AS cliente_correo
+                       u.correo AS cliente_correo,
+                       ru.nombre AS repartidor_nombre,
+                       rr.latitud AS repartidor_latitud,
+                       rr.longitud AS repartidor_longitud,
+                       rr.actualizado_en AS repartidor_actualizado_en
                 FROM pedidos p
                 LEFT JOIN tiendas t ON t.id = p.tienda_id
                 LEFT JOIN usuarios u ON u.id = p.usuario_id
+                LEFT JOIN usuarios ru ON ru.id = p.repartidor_id
+                LEFT JOIN repartidores rr ON rr.usuario_id = p.repartidor_id
                 WHERE p.id = $1
                 LIMIT 1
             `, [id]);
@@ -2611,12 +4097,36 @@ function crearApp(pool, opciones = {}) {
             }
 
             const tipoEntrega = String(pedido.tipo_entrega || 'RECOJO').toUpperCase();
-            const origenLat = pedido.tienda_latitud === null
-                ? -6.7714000
-                : parseFloat(pedido.tienda_latitud);
-            const origenLng = pedido.tienda_longitud === null
-                ? -79.8409000
-                : parseFloat(pedido.tienda_longitud);
+            const estadoPedido = String(pedido.estado || '').toUpperCase();
+            const repartidorLat = pedido.repartidor_latitud === null ||
+                pedido.repartidor_latitud === undefined
+                ? null
+                : parseFloat(pedido.repartidor_latitud);
+            const repartidorLng = pedido.repartidor_longitud === null ||
+                pedido.repartidor_longitud === undefined
+                ? null
+                : parseFloat(pedido.repartidor_longitud);
+
+            // Mientras el pedido está EN_CAMINO, el ETA se calcula desde la
+            // ubicación real del repartidor y no desde la tienda.
+            const usarUbicacionRepartidor = tipoEntrega === 'DELIVERY' &&
+                estadoPedido === 'EN_CAMINO' &&
+                Number.isFinite(repartidorLat) &&
+                Number.isFinite(repartidorLng);
+
+            const origenLat = usarUbicacionRepartidor
+                ? repartidorLat
+                : (pedido.tienda_latitud === null
+                    ? -6.7714000
+                    : parseFloat(pedido.tienda_latitud));
+            const origenLng = usarUbicacionRepartidor
+                ? repartidorLng
+                : (pedido.tienda_longitud === null
+                    ? -79.8409000
+                    : parseFloat(pedido.tienda_longitud));
+            const origenNombre = usarUbicacionRepartidor
+                ? (pedido.repartidor_nombre || 'Repartidor')
+                : (pedido.tienda_nombre || 'Tienda Crocanti');
             const destinoLat = pedido.latitud_entrega === null
                 ? null
                 : parseFloat(pedido.latitud_entrega);
@@ -2732,9 +4242,13 @@ function crearApp(pool, opciones = {}) {
                 desviacionMinutos: prediccion ? prediccion.desviacionMinutos : null,
                 distanciaKm: distancia,
                 origen: {
-                    nombre: pedido.tienda_nombre || 'Tienda Crocanti',
+                    nombre: origenNombre,
                     latitud: origenLat,
-                    longitud: origenLng
+                    longitud: origenLng,
+                    tipo: usarUbicacionRepartidor ? 'REPARTIDOR' : 'TIENDA',
+                    actualizadoEn: usarUbicacionRepartidor
+                        ? pedido.repartidor_actualizado_en
+                        : null
                 },
                 destino: destinoLat !== null && destinoLng !== null
                     ? { latitud: destinoLat, longitud: destinoLng }

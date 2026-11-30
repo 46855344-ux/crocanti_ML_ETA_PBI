@@ -1,0 +1,165 @@
+{
+  "version": "demanda_poisson_excel_v1",
+  "algoritmo": "PoissonRegressor",
+  "dataset": "excel_simulacion_ml_v1",
+  "hoja": "ML_Demanda",
+  "features": [
+    "esperado",
+    "minimo",
+    "maximo",
+    "vendido_ayer_misma_franja",
+    "promedio_7d_misma_franja",
+    "es_fin_semana",
+    "franja_13-15",
+    "franja_15-17",
+    "franja_17-19",
+    "franja_19-21",
+    "franja_21-23",
+    "dia_1",
+    "dia_2",
+    "dia_3",
+    "dia_4",
+    "dia_5",
+    "dia_6"
+  ],
+  "features_numericas": [
+    "esperado",
+    "minimo",
+    "maximo",
+    "vendido_ayer_misma_franja",
+    "promedio_7d_misma_franja",
+    "es_fin_semana"
+  ],
+  "categoricas": {
+    "franja": [
+      "11-13",
+      "13-15",
+      "15-17",
+      "17-19",
+      "19-21",
+      "21-23"
+    ],
+    "dia_semana": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+    ]
+  },
+  "target": "vendido",
+  "hiperparametros": {
+    "alpha": 1.0,
+    "max_iter": 1000,
+    "encoding": "one-hot con primera categoría como referencia"
+  },
+  "split": {
+    "tipo": "temporal_ultimas_20_por_ciento_fechas",
+    "fecha_corte": "2026-11-06",
+    "n_entrenamiento": 426,
+    "n_prueba": 108,
+    "dias_entrenamiento": 71,
+    "dias_prueba": 18
+  },
+  "datos": {
+    "filas_leidas": 540,
+    "filas_usadas": 534,
+    "filas_descartadas": 0,
+    "fecha_min": "2026-08-27",
+    "fecha_max": "2026-11-23",
+    "ultima_fecha_excluida": "2026-11-24",
+    "motivo_exclusion": "Último día incompleto: el Excel se generó a las 20:00.",
+    "target_media": 6.9157,
+    "target_desviacion": 3.9749,
+    "target_min": 0.0,
+    "target_max": 20.0
+  },
+  "metricas": {
+    "n_entrenamiento": 426,
+    "n_prueba": 108,
+    "mae_modelo": 2.7112,
+    "rmse_modelo": 3.4393,
+    "r2_modelo": 0.3749,
+    "mae_modelo_redondeado": 2.6852,
+    "mae_baseline_esperado": 3.0278,
+    "rmse_baseline_esperado": 3.879,
+    "r2_baseline_esperado": 0.2049,
+    "mae_baseline_promedio_7d": 3.0294,
+    "mae_baseline_ayer": 3.7407,
+    "mejora_mae_porcentaje": 10.4564
+  },
+  "comparacion_alphas": {
+    "0.01": {
+      "mae_media": 2.5654,
+      "mae_desviacion": 0.4864,
+      "folds": 5
+    },
+    "0.1": {
+      "mae_media": 2.5166,
+      "mae_desviacion": 0.4064,
+      "folds": 5
+    },
+    "1.0": {
+      "mae_media": 2.417,
+      "mae_desviacion": 0.2474,
+      "folds": 5
+    },
+    "3.0": {
+      "mae_media": 2.4174,
+      "mae_desviacion": 0.2131,
+      "folds": 5
+    }
+  },
+  "comparacion_modelos": {
+    "Poisson_elegido": {
+      "mae_media": 2.417,
+      "mae_desviacion": 0.2474,
+      "folds": 5
+    },
+    "Ridge": {
+      "mae_media": 2.5373,
+      "mae_desviacion": 0.4097,
+      "folds": 5
+    }
+  },
+  "coeficientes": {
+    "esperado": 0.047,
+    "minimo": 0.0294,
+    "maximo": 0.0487,
+    "vendido_ayer_misma_franja": 0.0419,
+    "promedio_7d_misma_franja": -0.009,
+    "es_fin_semana": 0.0723,
+    "franja_13-15": 0.0319,
+    "franja_15-17": -0.0834,
+    "franja_17-19": 0.0604,
+    "franja_19-21": 0.0526,
+    "franja_21-23": -0.1946,
+    "dia_1": -0.0285,
+    "dia_2": -0.0117,
+    "dia_3": -0.0061,
+    "dia_4": -0.0248,
+    "dia_5": -0.0214,
+    "dia_6": 0.0035
+  },
+  "nota": "El split es temporal para no evaluar con días ya vistos y se excluye el último día parcial. La heurística 'esperado' es una línea base fuerte; el modelo la mejora moderadamente. Predicciones negativas se recortan a 0.",
+  "entrenado_en": "2026-11-25T16:51:19.907769+00:00",
+  "reproducibilidad": {
+    "comando": "python ml/entrenar_modelos_excel.py",
+    "semilla_global": 42,
+    "excel": {
+      "ruta": "powerbi/datos/Crocanti_Datos_Simulacion_ML.xlsx",
+      "sha256": "2d49c46b3b2373634cf6c28fb76c68932cdbd3c552d3eb2e85e511b144564f85",
+      "tamano_bytes": 2454240
+    },
+    "entorno": {
+      "python": "3.12.10",
+      "numpy": "2.5.5",
+      "scikit_learn": "1.9.1",
+      "openpyxl": "3.1.5",
+      "plataforma": "Windows-11-10.0.22621-SP0"
+    },
+    "nota": "Datos simulados con fines académicos. Las métricas son reproducibles mientras no cambie el Excel ni las versiones."
+  }
+}

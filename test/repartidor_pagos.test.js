@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { crearApp } = require('../app');
+const { firmarToken } = require('../seguridad');
 
 async function conServidor(app, fn) {
     const servidor = app.listen(0);
@@ -154,6 +155,131 @@ test('PUT /api/pedidos/:id/estado permite pasar a EN_COCINA', async () => {
     });
 });
 
+function crearPoolEstadoQr(estadoPago) {
+    const consultas = [];
+    const client = {
+        async query(text, values = []) {
+            const sql = String(text).trim();
+            consultas.push({ sql, values });
+
+            if (/^(BEGIN|COMMIT|ROLLBACK)$/i.test(sql)) return { rows: [], rowCount: 0 };
+            if (/SELECT \* FROM pedidos WHERE id = \$1 FOR UPDATE/i.test(sql)) {
+                return {
+                    rows: [{ id: values[0], estado: 'ENTREGADO', tipo_pago: 'QR' }],
+                    rowCount: 1
+                };
+            }
+            if (/SELECT estado, nro_operacion_banco[\s\S]*FROM pagos/i.test(sql)) {
+                return {
+                    rows: estadoPago ? [estadoPago] : [],
+                    rowCount: estadoPago ? 1 : 0
+                };
+            }
+            if (/UPDATE pedidos SET estado/i.test(sql)) return { rows: [], rowCount: 1 };
+            if (/INSERT INTO eventos_pedido/i.test(sql)) return { rows: [], rowCount: 1 };
+            if (/SELECT id FROM usuarios/i.test(sql)) return { rows: [{ id: 6 }], rowCount: 1 };
+            return { rows: [], rowCount: 0 };
+        },
+        release() {}
+    };
+    return {
+        consultas,
+        async connect() { return client; },
+        async query(text, values) { return client.query(text, values); }
+    };
+}
+
+test('un pedido QR no pasa a ENTREGADO_PAGADO sin abono confirmado por el banco', async () => {
+    const pool = crearPoolEstadoQr(null);
+    const app = crearApp(pool, { auth: false });
+
+    await conServidor(app, async (url) => {
+        const respuesta = await fetch(`${url}/api/pedidos/5/estado`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ estado: 'ENTREGADO_PAGADO' })
+        });
+
+        assert.equal(respuesta.status, 409);
+        const cuerpo = await respuesta.json();
+        assert.equal(cuerpo.codigo, 'PAGO_NO_CONFIRMADO');
+        assert.equal(
+            pool.consultas.some((c) => /UPDATE pedidos SET estado/i.test(c.sql)),
+            false
+        );
+    });
+});
+
+test('un pedido QR pasa a ENTREGADO_PAGADO cuando el banco confirmó el abono', async () => {
+    const pool = crearPoolEstadoQr({
+        estado: 'CONFIRMADO',
+        nro_operacion_banco: 'BA-CONFIRMADO'
+    });
+    const app = crearApp(pool, { auth: false });
+
+    await conServidor(app, async (url) => {
+        const respuesta = await fetch(`${url}/api/pedidos/5/estado`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ estado: 'ENTREGADO_PAGADO' })
+        });
+
+        assert.equal(respuesta.status, 200);
+        const cuerpo = await respuesta.json();
+        assert.equal(cuerpo.estado, 'ENTREGADO_PAGADO');
+        assert.ok(pool.consultas.some((c) => /^COMMIT$/i.test(c.sql)));
+    });
+});
+
+function tokenCocina() {
+    return firmarToken({
+        id: 7,
+        correo: 'cocina@crocanti.com',
+        nombre: 'Cocina Demo',
+        rol: 'cocina'
+    });
+}
+
+test('el rol cocina no puede marcar un pedido como entregado', async () => {
+    const pool = crearPoolEstado('LISTO');
+    const app = crearApp(pool);
+
+    await conServidor(app, async (url) => {
+        const respuesta = await fetch(`${url}/api/pedidos/5/estado`, {
+            method: 'PUT',
+            headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${tokenCocina()}`
+            },
+            body: JSON.stringify({ estado: 'ENTREGADO' })
+        });
+
+        assert.equal(respuesta.status, 403);
+        const cuerpo = await respuesta.json();
+        assert.equal(cuerpo.codigo, 'ROL_COCINA_LIMITADO');
+    });
+});
+
+test('el rol cocina sí puede avanzar una comanda a EN_COCINA', async () => {
+    const pool = crearPoolEstado('PENDIENTE');
+    const app = crearApp(pool);
+
+    await conServidor(app, async (url) => {
+        const respuesta = await fetch(`${url}/api/pedidos/5/estado`, {
+            method: 'PUT',
+            headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${tokenCocina()}`
+            },
+            body: JSON.stringify({ estado: 'EN_COCINA', nota: 'Comanda en preparación' })
+        });
+
+        assert.equal(respuesta.status, 200);
+        const cuerpo = await respuesta.json();
+        assert.equal(cuerpo.estado, 'EN_COCINA');
+    });
+});
+
 test('POST /api/pagos/qr genera el payload y la confirmación cambia el estado', async () => {
     const consultas = [];
     const pool = {
@@ -164,6 +290,22 @@ test('POST /api/pagos/qr genera el payload y la confirmación cambia el estado',
             if (/SELECT id, numero_orden, total FROM pedidos/i.test(sql)) {
                 return {
                     rows: [{ id: 5, numero_orden: 'ORD-000005', total: '25.50' }],
+                    rowCount: 1
+                };
+            }
+
+            // Verificación del abono en el núcleo del Banco Andino.
+            if (/SELECT \* FROM pagos WHERE id = \$1/i.test(sql)) {
+                return {
+                    rows: [{
+                        id: values[0],
+                        pedido_id: 5,
+                        medio: 'QR',
+                        monto: '25.50',
+                        referencia: 'QR-5-TEST',
+                        estado: 'QR_GENERADO',
+                        expira_en: '2099-12-31T23:59:59.000Z'
+                    }],
                     rowCount: 1
                 };
             }
@@ -222,6 +364,98 @@ test('POST /api/pagos/qr genera el payload y la confirmación cambia el estado',
         const confirmacion = await confirmado.json();
         assert.equal(confirmacion.ok, true);
         assert.equal(confirmacion.estado, 'CONFIRMADO');
+        assert.equal(confirmacion.confirmadoPorBanco, true);
         assert.match(confirmacion.nroOperacionBanco, /^BA-/);
+    });
+});
+
+test('el pago sigue pendiente si el núcleo del banco no registra el abono', async () => {
+    const consultas = [];
+    let verificado = false;
+
+    const pool = {
+        async query(text, values = []) {
+            const sql = String(text).trim();
+            consultas.push({ sql, values });
+
+            if (/SELECT \* FROM pagos WHERE id = \$1/i.test(sql)) {
+                return {
+                    rows: [{
+                        id: Number(values[0]),
+                        pedido_id: 5,
+                        monto: '25.50',
+                        referencia: 'QR-5-TEST',
+                        estado: 'QR_GENERADO',
+                        expira_en: '2099-12-31T23:59:59.000Z'
+                    }],
+                    rowCount: 1
+                };
+            }
+            return { rows: [], rowCount: 0 };
+        }
+    };
+
+    const app = crearApp(pool, {
+        auth: false,
+        nucleoBanco: {
+            async confirmarAbono(pago) {
+                verificado = pago.referencia === 'QR-5-TEST';
+                return {
+                    confirmado: false,
+                    codigo: 'ABONO_NO_CONFIRMADO',
+                    mensaje: 'El Banco Andino no registra el abono'
+                };
+            }
+        }
+    });
+
+    await conServidor(app, async (url) => {
+        const respuesta = await fetch(`${url}/api/pagos/11/confirmar`, {
+            method: 'POST'
+        });
+
+        assert.equal(respuesta.status, 409);
+        const cuerpo = await respuesta.json();
+        assert.equal(cuerpo.codigo, 'ABONO_NO_CONFIRMADO');
+        assert.match(cuerpo.error, /Banco Andino/);
+        assert.equal(verificado, true);
+        assert.equal(
+            consultas.some((c) => /UPDATE pagos/i.test(c.sql)),
+            false
+        );
+    });
+});
+
+test('un QR vencido no se marca como pagado', async () => {
+    const pool = {
+        async query(text, values = []) {
+            const sql = String(text).trim();
+            if (/SELECT \* FROM pagos WHERE id = \$1/i.test(sql)) {
+                return {
+                    rows: [{
+                        id: Number(values[0]),
+                        pedido_id: 5,
+                        monto: '25.50',
+                        referencia: 'QR-5-VENCIDO',
+                        estado: 'QR_GENERADO',
+                        expira_en: '2020-01-01T00:00:00.000Z'
+                    }],
+                    rowCount: 1
+                };
+            }
+            return { rows: [], rowCount: 0 };
+        }
+    };
+
+    const app = crearApp(pool, { auth: false });
+
+    await conServidor(app, async (url) => {
+        const respuesta = await fetch(`${url}/api/pagos/11/confirmar`, {
+            method: 'POST'
+        });
+
+        assert.equal(respuesta.status, 409);
+        const cuerpo = await respuesta.json();
+        assert.equal(cuerpo.codigo, 'QR_VENCIDO');
     });
 });

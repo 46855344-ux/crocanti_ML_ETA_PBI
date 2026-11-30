@@ -7,11 +7,13 @@
     "start": "node index.js",
     "test": "node --test",
     "hashear-claves": "node scripts/hashear_claves.js",
+    "probar-conexion": "node scripts/probar_conexion.js",
     "probar-sync": "node scripts/probar_sync.js",
     "crear-roles": "node scripts/crear_roles_demo.js",
     "seed-catalogo": "node scripts/seed_catalogo.js",
     "aplicar-sql": "node scripts/aplicar_sql.js",
     "entrenar-eta": "python ml/entrenar_eta.py",
+    "entrenar-modelos-excel": "python ml/entrenar_modelos_excel.py",
     "exportar-datos-eta": "node ml/exportar_datos_reales.js",
     "exportar-powerbi": "node scripts/exportar_powerbi.js",
     "probar-s3": "node scripts/probar_s3.js"
