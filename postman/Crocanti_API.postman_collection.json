@@ -1,0 +1,707 @@
+{
+  "info": {
+    "name": "Crocanti Chicken API",
+    "description": "Colección de pruebas de la API REST de Crocanti Chicken.\n\nUsa el environment `Crocanti API - Plantilla` y completa las credenciales demo antes de ejecutar. No guardes las credenciales reales en GitHub.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "https://crocanti-ml-eta-pbi-api-backend.onrender.com",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "00 · Salud",
+      "item": [
+        {
+          "name": "Health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "health"
+              ]
+            },
+            "description": "Comprueba que el backend de Render está despierto y conectado.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "var data = pm.response.json();",
+                  "pm.test('API saludable', () => pm.expect(data.ok).to.eql(true));",
+                  "pm.test('Servicio identificado', () => pm.expect(data.servicio).to.be.a('string'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "01 · Autenticación",
+      "item": [
+        {
+          "name": "Login administrador",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Guarda el JWT del dueño en tokenAdmin. Configura correoAdmin y claveAdmin en el environment.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"correo\": \"{{correoAdmin}}\",\n  \"clave\": \"{{claveAdmin}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "var data = pm.response.json();",
+                  "pm.test('Token de administrador', () => pm.expect(data.token).to.be.a('string').and.not.empty);",
+                  "pm.environment.set('tokenAdmin', data.token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login cliente",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Guarda el JWT del cliente en token. Configura correoCliente y claveCliente en el environment.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"correo\": \"{{correoCliente}}\",\n  \"clave\": \"{{claveCliente}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "var data = pm.response.json();",
+                  "pm.test('Token de cliente', () => pm.expect(data.token).to.be.a('string').and.not.empty);",
+                  "pm.environment.set('token', data.token);",
+                  "pm.environment.set('clienteCorreo', data.correo);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 · Catálogo",
+      "item": [
+        {
+          "name": "Listar catálogo administrativo",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/productos?incluirNoDisponibles=true",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "productos"
+              ],
+              "query": [
+                {
+                  "key": "incluirNoDisponibles",
+                  "value": "true"
+                }
+              ]
+            },
+            "description": "Lista el catálogo incluyendo productos ocultos y guarda el primer id en productoId.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "var data = pm.response.json();",
+                  "pm.test('Catálogo con productos', () => pm.expect(data).to.be.an('array').that.is.not.empty);",
+                  "pm.environment.set('productoId', data[0].id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Crear producto",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/productos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "productos"
+              ]
+            },
+            "description": "Crea un producto temporal y guarda su id en productoTestId.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Producto Postman {{$timestamp}}\",\n  \"categoria\": \"Pruebas\",\n  \"precio\": 12.5,\n  \"descripcion\": \"Producto temporal creado por la colección Postman\",\n  \"imagenEmoji\": \"🍗\",\n  \"imagenUrl\": null,\n  \"disponible\": true,\n  \"enPromocion\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "var data = pm.response.json();",
+                  "pm.test('Producto con id', () => pm.expect(data.id).to.be.a('number'));",
+                  "pm.environment.set('productoTestId', data.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Editar producto",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/productos/{{productoTestId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "productos",
+                "{{productoTestId}}"
+              ]
+            },
+            "description": "Actualiza el producto temporal.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Producto Postman editado {{$timestamp}}\",\n  \"categoria\": \"Pruebas\",\n  \"precio\": 15.9,\n  \"descripcion\": \"Producto temporal actualizado por Postman\",\n  \"imagenEmoji\": \"🍗\",\n  \"imagenUrl\": null,\n  \"disponible\": true,\n  \"enPromocion\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "var data = pm.response.json();",
+                  "pm.test('Precio actualizado', () => pm.expect(data.precio).to.eql(15.9));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Eliminar producto",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/productos/{{productoTestId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "productos",
+                "{{productoTestId}}"
+              ]
+            },
+            "description": "Limpia el producto temporal creado por la colección.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Eliminado', () => pm.expect([200, 204]).to.include(pm.response.code));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03 · Pedido",
+      "item": [
+        {
+          "name": "Crear pedido",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pedidos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pedidos"
+              ]
+            },
+            "description": "Crea un pedido de recojo con el token del cliente y guarda pedidoId.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"numeroOrden\": \"ORD-POSTMAN-{{$timestamp}}\",\n  \"total\": 10.0,\n  \"tienda\": \"Tienda Chiclayo Centro\",\n  \"tiendaId\": 1,\n  \"tipoPago\": \"Efectivo\",\n  \"tipoEntrega\": \"RECOJO\",\n  \"estado\": \"PENDIENTE\",\n  \"fecha\": \"{{$isoTimestamp}}\",\n  \"uuidOperation\": \"{{$guid}}\",\n  \"usuarioCorreo\": \"{{clienteCorreo}}\",\n  \"detalles\": [\n    {\n      \"productoId\": \"{{productoId}}\",\n      \"nombreProducto\": \"Producto de prueba Postman\",\n      \"cantidad\": 1,\n      \"precioUnitario\": 10.0\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "var data = pm.response.json();",
+                  "pm.test('Pedido pendiente', () => pm.expect(data.estado).to.eql('PENDIENTE'));",
+                  "pm.environment.set('pedidoId', data.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Consultar pedido",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/pedidos/{{pedidoId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pedidos",
+                "{{pedidoId}}"
+              ]
+            },
+            "description": "Consulta el pedido recién creado."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "var data = pm.response.json();",
+                  "pm.test('Mismo pedido', () => pm.expect(String(data.id)).to.eql(String(pm.environment.get('pedidoId'))));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cambiar estado a EN_COCINA",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/pedidos/{{pedidoId}}/estado",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pedidos",
+                "{{pedidoId}}",
+                "estado"
+              ]
+            },
+            "description": "Avanza el pedido a EN_COCINA con el token del dueño.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado\": \"EN_COCINA\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "var data = pm.response.json();",
+                  "pm.test('Estado actualizado', () => pm.expect(data.estado).to.eql('EN_COCINA'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "04 · Operación",
+      "item": [
+        {
+          "name": "Cierre de caja",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/caja/cierre",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "caja",
+                "cierre"
+              ]
+            },
+            "description": "Consulta el resumen de caja del día.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "var data = pm.response.json();",
+                  "pm.test('Resumen de caja', () => pm.expect(data).to.have.property('totalVentas'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Producción sugerida",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/produccion/sugerida",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "produccion",
+                "sugerida"
+              ]
+            },
+            "description": "Consulta el pronóstico ML-01 de producción.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "var data = pm.response.json();",
+                  "pm.test('Franjas disponibles', () => pm.expect(data.franjas).to.be.an('array'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tablero de analítica",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/analitica/tablero",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "analitica",
+                "tablero"
+              ]
+            },
+            "description": "Consulta el tablero del dueño.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "var data = pm.response.json();",
+                  "pm.test('Ventas y pedidos', () => {",
+                  "  pm.expect(data).to.have.property('ventas');",
+                  "  pm.expect(data).to.have.property('pedidos');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Simular cuota de crédito",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/credito/cuota",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "credito",
+                "cuota"
+              ]
+            },
+            "description": "Simula una cuota sin crear una solicitud.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"monto\": 3000,\n  \"plazoMeses\": 6\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "var data = pm.response.json();",
+                  "pm.test('Cuota calculada', () => pm.expect(data.cuotaMensual).to.be.a('number').and.greaterThan(0));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -98,6 +98,17 @@ npm.cmd test
 
 Resultado actual: **93 pruebas en verde** con `node:test`.
 
+### Pruebas en Postman
+
+La colección está en [`postman/`](postman/README.md):
+
+- `Crocanti_API.postman_collection.json`
+- `Crocanti_API.postman_environment.example.json`
+
+Incluye health, login de dueño y cliente, catálogo, CRUD de producto temporal,
+creación de pedido, cambio de estado, caja, producción, analítica y simulación
+de crédito. No contiene credenciales reales.
+
 ## Endpoints principales
 
 | Método | Ruta | Rol |
