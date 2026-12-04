@@ -20,6 +20,7 @@
     "generar-historico": "python ml/generar_historico_3anios.py",
     "cargar-historico": "node scripts/cargar_datos_historicos.js",
     "verificar-historico": "node scripts/verificar_historico.js",
+    "simular-ciclo": "node scripts/simular_ciclo_venta.js",
     "probar-s3": "node scripts/probar_s3.js"
   },
   "dependencies": {

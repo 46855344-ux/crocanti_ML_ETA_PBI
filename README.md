@@ -123,6 +123,19 @@ npm.cmd run verificar-historico
 npm.cmd run cargar-historico -- --borrar 1
 ```
 
+### Ciclo completo de venta
+
+Para demostrar el flujo real de punta a punta contra Render:
+
+```powershell
+npm.cmd run simular-ciclo
+```
+
+El script registra un cliente, crea un pedido, lo pasa por cocina, asigna
+repartidor, registra la entrega con foto, confirma el QR y califica. No usa
+datos simulados: crea un pedido real y lo deja visible en ADMIN, caja,
+analítica, Neon, Power BI y Colab.
+
 ## Endpoints principales
 
 | Método | Ruta | Rol |
