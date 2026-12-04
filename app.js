@@ -1060,8 +1060,28 @@ function crearApp(pool, opciones = {}) {
             // Un cliente solo ve sus propios pedidos; admin y repartidor ven todos.
             const soloCliente = authActiva && req.usuario &&
                 grupoRol(req.usuario.rol) === 'cliente';
-            const filtroCliente = soloCliente ? 'WHERE lower(u.correo) = lower($1)' : '';
-            const valores = soloCliente ? [req.usuario.correo] : [];
+
+            // Los datos simulados (3 años de histórico) no deben inundar las
+            // pantallas operativas. Por defecto se muestran solo pedidos REALES.
+            // Para verlos: /api/pedidos?origen=SIMULADO o ?origen=TODOS.
+            const origenSolicitado = String(req.query.origen || 'REAL').trim().toUpperCase();
+            if (!['REAL', 'SIMULADO', 'TODOS'].includes(origenSolicitado)) {
+                return res.status(400).json({
+                    error: 'El parámetro origen debe ser REAL, SIMULADO o TODOS'
+                });
+            }
+
+            const filtros = [];
+            const valores = [];
+            if (soloCliente) {
+                valores.push(req.usuario.correo);
+                filtros.push(`lower(u.correo) = lower($${valores.length})`);
+            }
+            if (origenSolicitado !== 'TODOS') {
+                valores.push(origenSolicitado);
+                filtros.push(`COALESCE(p.origen_datos, 'REAL') = $${valores.length}`);
+            }
+            const filtroWhere = filtros.length ? `WHERE ${filtros.join(' AND ')}` : '';
 
             const result = await pool.query(`
                 SELECT p.*,
@@ -1090,7 +1110,7 @@ function crearApp(pool, opciones = {}) {
                     ORDER BY creado_en DESC
                     LIMIT 1
                 ) pg ON TRUE
-                ${filtroCliente}
+                ${filtroWhere}
                 ORDER BY p.id DESC
             `, valores);
 

@@ -77,7 +77,7 @@ orden en el SQL Editor de Neon, o con:
 
 ```powershell
 npm.cmd run aplicar-sql -- sql/001_sync_neon.sql
-# ... hasta sql/013_ml_produccion_powerbi.sql
+# ... hasta sql/015_datos_simulados.sql
 ```
 
 ### Arranque
@@ -96,7 +96,7 @@ npm.cmd start
 npm.cmd test
 ```
 
-Resultado actual: **93 pruebas en verde** con `node:test`.
+Resultado actual: **94 pruebas en verde** con `node:test`.
 
 ### Pruebas en Postman
 
@@ -108,6 +108,20 @@ La colección está en [`postman/`](postman/README.md):
 Incluye health, login de dueño y cliente, catálogo, CRUD de producto temporal,
 creación de pedido, cambio de estado, caja, producción, analítica y simulación
 de crédito. No contiene credenciales reales.
+
+### Histórico simulado de 3 años
+
+Para demos y Power BI se puede generar y cargar un histórico sintético. Todos
+los pedidos quedan con `origen_datos = 'SIMULADO'` y la API los oculta por
+defecto (`GET /api/pedidos` devuelve solo `REAL`).
+
+```powershell
+npm.cmd run generar-historico
+npm.cmd run cargar-historico                  # valida sin escribir
+npm.cmd run cargar-historico -- --cargar
+npm.cmd run verificar-historico
+npm.cmd run cargar-historico -- --borrar 1
+```
 
 ## Endpoints principales
 

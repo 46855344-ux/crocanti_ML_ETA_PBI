@@ -179,6 +179,29 @@ python ml/entrenar_modelos_excel.py
 
 Los modelos, métricas y el hash del Excel quedan en `ml/modelos_excel/`.
 
+## Histórico operativo de 3 años
+
+`python ml/generar_historico_3anios.py` crea un dataset reproducible para
+Power BI y pruebas de carga:
+
+- `powerbi/datos/Crocanti_Historico_3Anios.xlsx` (10 hojas).
+- `powerbi/datos/historico/*.csv` (pedidos, detalle, eventos, pagos, ETA,
+  clientes, repartidores, ventas diarias y resúmenes).
+
+```powershell
+cd crocanti-backend
+python ml/generar_historico_3anios.py
+npm.cmd run cargar-historico -- --cargar
+npm.cmd run verificar-historico
+```
+
+El cargador marca todo con `origen_datos = 'SIMULADO'` y `simulacion_id`; se
+puede borrar con `npm.cmd run cargar-historico -- --borrar <id>`.
+
+> No entrenes un modelo y lo evalúes con el mismo dataset sintético: las
+> métricas saldrían artificialmente buenas. Este histórico es para visualización
+> y carga, no para sustituir la validación con datos reales.
+
 ## Métricas del modelo ETA activo (sintético v1)
 
 Este es el modelo `eta_rf_v1` que hoy responde en el backend:

@@ -6,6 +6,14 @@
 -- importar los CSV generados por `npm run exportar-powerbi`.
 -- ============================================================
 
+-- Columnas de trazabilidad de datos simulados (ver 015_datos_simulados.sql).
+-- Se aseguran aquí para que las vistas funcionen aunque 011 se aplique antes
+-- de 015 en una base existente.
+ALTER TABLE pedidos
+    ADD COLUMN IF NOT EXISTS origen_datos TEXT NOT NULL DEFAULT 'REAL';
+ALTER TABLE pedidos
+    ADD COLUMN IF NOT EXISTS simulacion_id INTEGER;
+
 -- Se recrean para permitir cambios de columnas sin conflictos.
 DROP VIEW IF EXISTS vw_bi_eta CASCADE;
 DROP VIEW IF EXISTS vw_bi_ventas_diarias CASCADE;
@@ -86,7 +94,9 @@ SELECT
     ep.repartidores_disponibles,
     ep.cantidad_items,
     ep.hora_sin,
-    ep.dia_semana AS dia_semana_prediccion
+    ep.dia_semana AS dia_semana_prediccion,
+    p.origen_datos,
+    p.simulacion_id
 FROM pedidos p
 LEFT JOIN usuarios u ON u.id = p.usuario_id
 LEFT JOIN usuarios r ON r.id = p.repartidor_id
@@ -114,7 +124,8 @@ SELECT
     d.cantidad,
     d.precio_unitario,
     d.subtotal,
-    (upper(p.estado) LIKE 'ENTREGADO%') AS es_venta
+    (upper(p.estado) LIKE 'ENTREGADO%') AS es_venta,
+    p.origen_datos
 FROM detalle_pedido d
 JOIN pedidos p ON p.id = d.pedido_id
 LEFT JOIN productos pr ON pr.id = d.producto_id;
@@ -170,6 +181,23 @@ WHERE upper(estado) LIKE 'ENTREGADO%'
 GROUP BY fecha
 ORDER BY fecha;
 
+-- Ventas diarias separadas por origen (REAL / SIMULADO).
+CREATE OR REPLACE VIEW vw_bi_ventas_diarias_origen AS
+SELECT
+    fecha,
+    origen_datos,
+    COUNT(*)::int AS pedidos,
+    COALESCE(SUM(total), 0) AS ventas,
+    COALESCE(ROUND(AVG(total), 2), 0) AS ticket_promedio,
+    COALESCE(SUM(CASE WHEN upper(tipo_pago) LIKE '%QR%' THEN total ELSE 0 END), 0) AS ventas_qr,
+    COALESCE(SUM(CASE WHEN upper(tipo_pago) LIKE '%EFECTIVO%' THEN total ELSE 0 END), 0) AS ventas_efectivo,
+    COUNT(*) FILTER (WHERE upper(tipo_entrega) = 'DELIVERY')::int AS pedidos_delivery,
+    COUNT(*) FILTER (WHERE upper(tipo_entrega) = 'RECOJO')::int AS pedidos_recojo
+FROM vw_bi_pedidos
+WHERE upper(estado) LIKE 'ENTREGADO%'
+GROUP BY fecha, origen_datos
+ORDER BY fecha, origen_datos;
+
 -- ------------------------------------------------------------
 -- 6) ETA: PREDICHO VS. REAL
 -- ------------------------------------------------------------
@@ -222,5 +250,7 @@ UNION ALL
 SELECT 'vw_bi_repartidores', count(*) FROM vw_bi_repartidores
 UNION ALL
 SELECT 'vw_bi_ventas_diarias', count(*) FROM vw_bi_ventas_diarias
+UNION ALL
+SELECT 'vw_bi_ventas_diarias_origen', count(*) FROM vw_bi_ventas_diarias_origen
 UNION ALL
 SELECT 'vw_bi_eta', count(*) FROM vw_bi_eta;

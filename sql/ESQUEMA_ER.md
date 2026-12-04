@@ -1,5 +1,10 @@
 # Esquema entidad-relación · Crocanti (Neon PostgreSQL)
 
+> Este documento resume el núcleo comercial. Las tablas `ml_modelos`,
+> `ml_metricas` y `ml_importancias` creadas por `014_ml_powerbi.sql`, junto con
+> las vistas `vw_bi_ml_*`, se documentan en
+> [`DOCUMENTO_TECNICO.md`](../../DOCUMENTO_TECNICO.md).
+
 ## Diagrama
 
 ```mermaid
@@ -46,6 +51,19 @@ erDiagram
         text estado
         text fecha
         text uuid_operation UK
+        text origen_datos
+        int simulacion_id FK
+    }
+
+    simulaciones_datos {
+        int id PK
+        text nombre UK
+        bigint semilla
+        date desde
+        date hasta
+        int pedidos_generados
+        numeric ventas_totales
+        jsonb metadata
     }
 
     detalle_pedido {
@@ -77,6 +95,7 @@ erDiagram
 
     usuarios ||--o{ pedidos : "usuario_id"
     tiendas ||--o{ pedidos : "tienda_id"
+    simulaciones_datos ||--o{ pedidos : "simulacion_id"
     pedidos ||--o{ detalle_pedido : "pedido_id"
     productos ||--o{ detalle_pedido : "producto_id"
     productos ||--o{ promociones : "producto_id"
@@ -92,6 +111,7 @@ erDiagram
 | `pedidos` → `detalle_pedido` | 1 pedido : N líneas (1..N) | `CASCADE` |
 | `productos` → `detalle_pedido` | 1 producto : N líneas (0..1 por línea) | `SET NULL` |
 | `productos` → `promociones` | 1 producto : N promociones | `CASCADE` |
+| `simulaciones_datos` → `pedidos` | 1 simulación : N pedidos (0..N por pedido) | `SET NULL` |
 | `sync_operaciones` | Sin FK: bitácora lógica por `entidad` + `id_local`/`id_remoto` | — |
 
 ## Diccionario de datos
@@ -147,6 +167,20 @@ erDiagram
 | `estado` | `TEXT` | No | `'PENDIENTE'` | `PENDIENTE`, `ENTREGADO`, etc. |
 | `fecha` | `TEXT` | No | `''` | Android envía `dd/MM/yyyy HH:mm` |
 | `uuid_operation` | `TEXT` | Sí | `NULL` | UNIQUE; idempotencia del sync |
+| `origen_datos` | `TEXT` | No | `'REAL'` | `REAL` o `SIMULADO`; `CHECK` |
+| `simulacion_id` | `INTEGER` | Sí | `NULL` | FK → `simulaciones_datos.id`, `ON DELETE SET NULL` |
+
+### `simulaciones_datos`
+
+| Columna | Tipo | Nulo | Default | Clave / nota |
+|---|---|---|---|---|
+| `id` | `SERIAL` | No | auto | PK |
+| `nombre` | `TEXT` | No | — | UNIQUE; nombre lógico de la simulación |
+| `semilla` | `BIGINT` | No | — | Semilla reproducible |
+| `desde` / `hasta` | `DATE` | No | — | Rango simulado |
+| `pedidos_generados` | `INTEGER` | No | `0` | Pedidos creados por el generador |
+| `ventas_totales` | `NUMERIC(14,2)` | No | `0` | Ventas entregadas |
+| `metadata` | `JSONB` | No | `'{}'` | Conteos, archivos y fecha de generación |
 
 ### `detalle_pedido`
 

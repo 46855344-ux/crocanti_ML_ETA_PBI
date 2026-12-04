@@ -21,8 +21,14 @@ const EXPORTACIONES = [
     { vista: 'vw_bi_productos', archivo: 'productos.csv' },
     { vista: 'vw_bi_repartidores', archivo: 'repartidores.csv' },
     { vista: 'vw_bi_ventas_diarias', archivo: 'ventas_diarias.csv' },
+    { vista: 'vw_bi_ventas_diarias_origen', archivo: 'ventas_diarias_origen.csv' },
+    { vista: 'vw_bi_simulaciones', archivo: 'simulaciones.csv' },
     { vista: 'vw_bi_eta', archivo: 'eta_modelo.csv' },
-    { vista: 'vw_bi_produccion', archivo: 'produccion.csv' }
+    { vista: 'vw_bi_produccion', archivo: 'produccion.csv' },
+    { vista: 'vw_bi_ml_modelos', archivo: 'ml_modelos.csv' },
+    { vista: 'vw_bi_ml_metricas', archivo: 'ml_metricas.csv' },
+    { vista: 'vw_bi_ml_importancias', archivo: 'ml_importancias.csv' },
+    { vista: 'vw_bi_ml_resumen', archivo: 'ml_resumen.csv' }
 ];
 
 function escapar(valor, campo) {

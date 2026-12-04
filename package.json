@@ -16,6 +16,10 @@
     "entrenar-modelos-excel": "python ml/entrenar_modelos_excel.py",
     "exportar-datos-eta": "node ml/exportar_datos_reales.js",
     "exportar-powerbi": "node scripts/exportar_powerbi.js",
+    "exportar-ml": "node scripts/exportar_ml_powerbi.js",
+    "generar-historico": "python ml/generar_historico_3anios.py",
+    "cargar-historico": "node scripts/cargar_datos_historicos.js",
+    "verificar-historico": "node scripts/verificar_historico.js",
     "probar-s3": "node scripts/probar_s3.js"
   },
   "dependencies": {
