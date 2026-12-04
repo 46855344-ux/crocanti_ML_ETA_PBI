@@ -8,14 +8,26 @@ const { Pool } = require('pg');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 
 async function main() {
-    if (!process.env.DATABASE_URL) {
-        throw new Error('DATABASE_URL no está definido en .env');
+    const usarHistorico = process.argv.includes('--historico');
+    const url = usarHistorico
+        ? process.env.DATABASE_URL_HISTORICO
+        : process.env.DATABASE_URL;
+
+    if (!url) {
+        throw new Error(
+            usarHistorico
+                ? 'DATABASE_URL_HISTORICO no está definido en .env'
+                : 'DATABASE_URL no está definido en .env'
+        );
     }
     const pool = new Pool({
-        connectionString: process.env.DATABASE_URL,
+        connectionString: url,
         ssl: { rejectUnauthorized: false }
     });
     try {
+        const base = await pool.query('SELECT current_database() AS base');
+        console.log(`Base verificada: ${base.rows[0].base}${usarHistorico ? ' (histórica)' : ''}`);
+
         const origenes = await pool.query(`
             SELECT origen_datos, COUNT(*)::int AS pedidos,
                    COALESCE(SUM(total), 0)::numeric(14,2) AS total
