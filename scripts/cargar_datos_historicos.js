@@ -40,11 +40,13 @@ function parsearArgumentos() {
         cargar: false,
         borrar: null,
         lote: 500,
-        simulacion: null
+        simulacion: null,
+        historico: false
     };
     for (let i = 0; i < args.length; i += 1) {
         const arg = args[i];
         if (arg === '--cargar') opciones.cargar = true;
+        else if (arg === '--historico') opciones.historico = true;
         else if (arg === '--dir') opciones.dir = path.resolve(args[++i]);
         else if (arg === '--borrar') opciones.borrar = Number(args[++i]);
         else if (arg === '--lote') opciones.lote = Math.max(50, Number(args[++i]) || 500);
@@ -52,6 +54,7 @@ function parsearArgumentos() {
         else if (arg === '--ayuda' || arg === '-h') {
             console.log('Uso: node scripts/cargar_datos_historicos.js [opciones]');
             console.log('  --cargar              Escribe en Neon (sin esto solo valida)');
+            console.log('  --historico           Usa DATABASE_URL_HISTORICO en vez de DATABASE_URL');
             console.log('  --dir <ruta>          Carpeta de CSV (powerbi/datos/historico)');
             console.log('  --lote <n>            Filas por INSERT (500 por defecto)');
             console.log('  --simulacion <nombre> Nombre lógico de la simulación');
@@ -484,12 +487,19 @@ async function cargar(client, opciones, meta, pedidos, detalles, eventos, pagos,
     console.log(`   Para borrar: npm.cmd run cargar-historico -- --borrar ${simulacionId}`);
 }
 
-function crearPool() {
-    if (!process.env.DATABASE_URL) {
-        throw new Error('DATABASE_URL no está definido en crocanti-backend/.env');
+function crearPool(usarHistorico = false) {
+    const url = usarHistorico
+        ? process.env.DATABASE_URL_HISTORICO
+        : process.env.DATABASE_URL;
+    if (!url) {
+        throw new Error(
+            usarHistorico
+                ? 'DATABASE_URL_HISTORICO no está definido en crocanti-backend/.env'
+                : 'DATABASE_URL no está definido en crocanti-backend/.env'
+        );
     }
     return new Pool({
-        connectionString: process.env.DATABASE_URL,
+        connectionString: url,
         ssl: { rejectUnauthorized: false }
     });
 }
@@ -516,7 +526,7 @@ async function main() {
 
     // El borrado no necesita leer los CSV: funciona aunque falten.
     if (opciones.borrar !== null) {
-        const pool = crearPool();
+        const pool = crearPool(opciones.historico);
         const client = await pool.connect();
         try {
             await verificarEsquema(client);
@@ -550,11 +560,12 @@ async function main() {
 
     if (!opciones.cargar) {
         console.log('\nModo validación: no se escribió nada en Neon.');
-        console.log('Para cargar: npm.cmd run cargar-historico -- --cargar');
+        console.log('Para cargar en la base principal: npm.cmd run cargar-historico -- --cargar');
+        console.log('Para cargar en la base histórica: npm.cmd run cargar-historico -- --cargar --historico');
         return;
     }
 
-    const pool = crearPool();
+    const pool = crearPool(opciones.historico);
     const client = await pool.connect();
     try {
         await verificarEsquema(client);

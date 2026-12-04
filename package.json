@@ -18,6 +18,7 @@
     "exportar-powerbi": "node scripts/exportar_powerbi.js",
     "exportar-ml": "node scripts/exportar_ml_powerbi.js",
     "generar-historico": "python ml/generar_historico_3anios.py",
+    "preparar-historico": "node scripts/preparar_base_historica.js",
     "cargar-historico": "node scripts/cargar_datos_historicos.js",
     "verificar-historico": "node scripts/verificar_historico.js",
     "simular-ciclo": "node scripts/simular_ciclo_venta.js",

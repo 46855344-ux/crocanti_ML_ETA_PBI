@@ -136,6 +136,34 @@ repartidor, registra la entrega con foto, confirma el QR y califica. No usa
 datos simulados: crea un pedido real y lo deja visible en ADMIN, caja,
 analítica, Neon, Power BI y Colab.
 
+### Base histórica separada (sin tocar Render)
+
+Si no quieres desplegar el filtro en Render, deja la base operativa `neondb`
+solo con pedidos reales y crea otra base para los 3 años:
+
+1. En Neon SQL Editor:
+   ```sql
+   CREATE DATABASE crocanti_historico;
+   ```
+2. Copia la cadena de conexión de esa base y agrégala a `.env`:
+   ```env
+   DATABASE_URL_HISTORICO=postgresql://.../crocanti_historico?sslmode=require
+   ```
+3. Aplica el esquema:
+   ```powershell
+   npm.cmd run preparar-historico
+   ```
+4. Carga los 3 años en esa base:
+   ```powershell
+   npm.cmd run cargar-historico -- --cargar --historico
+   ```
+5. Conecta Power BI y Colab a `crocanti_historico`.
+6. Render sigue usando `DATABASE_URL` (`neondb`) y no se toca.
+
+La base histórica es una foto: los pedidos reales nuevos del ciclo completo
+quedan en `neondb` y no aparecen automáticamente en `crocanti_historico`. Para
+un tablero único, usa dos fuentes en Power BI o combina las consultas.
+
 ## Endpoints principales
 
 | Método | Ruta | Rol |
