@@ -1,0 +1,19 @@
+{
+  "nombre": "historico_3anios_2024_2026",
+  "semilla": 20261203,
+  "desde": "2024-01-01",
+  "hasta": "2026-12-02",
+  "dias": 1067,
+  "pedidos": 37422,
+  "detalles": 98139,
+  "eventos": 98064,
+  "pagos": 37422,
+  "eta_predicciones": 37422,
+  "clientes": 540,
+  "clientes_activos": 540,
+  "repartidores": 12,
+  "ventas_totales": 1280984.93,
+  "ticket_promedio": 36.44,
+  "origen_datos": "SIMULADO",
+  "generado_en": "2026-12-03T09:49:05.328711-05:00"
+}

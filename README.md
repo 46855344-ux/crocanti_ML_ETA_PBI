@@ -164,6 +164,11 @@ La base histórica es una foto: los pedidos reales nuevos del ciclo completo
 quedan en `neondb` y no aparecen automáticamente en `crocanti_historico`. Para
 un tablero único, usa dos fuentes en Power BI o combina las consultas.
 
+## Documentación de entrega
+
+La documentación completa, el informe de Power BI y el Excel de 3 años están
+en [`docs/`](docs/README.md).
+
 ## Endpoints principales
 
 | Método | Ruta | Rol |

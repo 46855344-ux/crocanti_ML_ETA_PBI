@@ -1,0 +1,298 @@
+-- ============================================================
+-- MEDIDAS DAX · CROCANTI CHICKEN
+-- Copiar y pegar en Power BI Desktop (Modelado → Nueva medida)
+-- ============================================================
+
+-- Ventas considerando pedidos entregados
+Ventas =
+CALCULATE(
+    SUM(vw_bi_pedidos[total]),
+    vw_bi_pedidos[estado] = "ENTREGADO" || vw_bi_pedidos[estado] = "ENTREGADO_PAGADO"
+)
+
+Pedidos =
+CALCULATE(
+    COUNTROWS(vw_bi_pedidos),
+    vw_bi_pedidos[estado] = "ENTREGADO" || vw_bi_pedidos[estado] = "ENTREGADO_PAGADO"
+)
+
+Ticket promedio = DIVIDE([Ventas], [Pedidos])
+
+Ventas QR =
+CALCULATE(
+    [Ventas],
+    vw_bi_pedidos[tipo_pago] = "QR"
+)
+
+Ventas Efectivo =
+CALCULATE(
+    [Ventas],
+    vw_bi_pedidos[tipo_pago] = "Efectivo"
+)
+
+% Pagos QR = DIVIDE([Ventas QR], [Ventas])
+
+Pedidos Delivery =
+CALCULATE(
+    [Pedidos],
+    vw_bi_pedidos[tipo_entrega] = "DELIVERY"
+)
+
+Pedidos Recojo =
+CALCULATE(
+    [Pedidos],
+    vw_bi_pedidos[tipo_entrega] = "RECOJO"
+)
+
+% Delivery = DIVIDE([Pedidos Delivery], [Pedidos])
+
+Unidades vendidas = SUM(vw_bi_detalle[cantidad])
+
+Productos vendidos = DISTINCTCOUNT(vw_bi_detalle[nombre_producto])
+
+Ventas por categoría = SUM(vw_bi_detalle[subtotal])
+
+Repartidores activos =
+CALCULATE(
+    COUNTROWS(vw_bi_repartidores),
+    vw_bi_repartidores[turno_activo] = TRUE()
+)
+
+-- ------------------------------------------------------------
+-- MÓDULO ETA / MODELO PREDICTIVO
+-- ------------------------------------------------------------
+
+Tiempo promedio de entrega = AVERAGE(vw_bi_eta[minutos_reales])
+
+ETA promedio = AVERAGE(vw_bi_eta[eta_predicho])
+
+MAE ETA =
+AVERAGEX(
+    vw_bi_eta,
+    ABS(vw_bi_eta[minutos_reales] - vw_bi_eta[eta_predicho])
+)
+
+Error promedio ETA = AVERAGE(vw_bi_eta[error_minutos])
+
+MAE heuristico =
+AVERAGEX(
+    vw_bi_eta,
+    ABS(vw_bi_eta[minutos_reales] - vw_bi_eta[eta_heuristico])
+)
+
+Mejora MAE % =
+DIVIDE([MAE heuristico] - [MAE ETA], [MAE heuristico])
+
+% Dentro del intervalo =
+AVERAGEX(
+    vw_bi_eta,
+    IF(vw_bi_eta[dentro_intervalo] = TRUE(), 1, 0)
+)
+
+Cumplimiento ETA =
+AVERAGEX(
+    vw_bi_eta,
+    IF(vw_bi_eta[minutos_reales] <= vw_bi_eta[eta_predicho], 1, 0)
+)
+
+Entregas con ETA =
+COUNTROWS(vw_bi_eta)
+
+-- ------------------------------------------------------------
+-- MODELO DE PRODUCCIÓN ML-01
+-- ------------------------------------------------------------
+
+Producción esperada = SUM(vw_bi_produccion[esperado])
+
+Rango mínimo producción = SUM(vw_bi_produccion[minimo])
+
+Rango máximo producción = SUM(vw_bi_produccion[maximo])
+
+Pollos preparados = SUM(vw_bi_produccion[preparado])
+
+Pollos vendidos = SUM(vw_bi_produccion[vendido])
+
+Merma pollos = SUM(vw_bi_produccion[sobrante])
+
+% Merma = DIVIDE([Merma pollos], [Pollos preparados])
+
+Error de pronóstico = [Pollos vendidos] - [Producción esperada]
+
+MAE producción = AVERAGEX(
+    vw_bi_produccion,
+    ABS(vw_bi_produccion[vendido] - vw_bi_produccion[esperado])
+)
+
+% Franjas dentro del rango = AVERAGEX(
+    vw_bi_produccion,
+    IF(vw_bi_produccion[dentro_del_rango] = TRUE(), 1, 0)
+)
+
+-- ------------------------------------------------------------
+-- TIEMPO
+-- ------------------------------------------------------------
+
+Ventas últimos 7 días =
+CALCULATE(
+    [Ventas],
+    DATESINPERIOD(
+        Calendario[Date],
+        MAX(Calendario[Date]),
+        -7,
+        DAY
+    )
+)
+
+Ventas mes actual =
+TOTALMTD([Ventas], Calendario[Date])
+
+Ventas año actual =
+TOTALYTD([Ventas], Calendario[Date])
+
+Crecimiento ventas % =
+VAR VentasActual = [Ventas]
+VAR VentasAnterior =
+    CALCULATE(
+        [Ventas],
+        DATEADD(Calendario[Date], -1, MONTH)
+    )
+RETURN
+    DIVIDE(VentasActual - VentasAnterior, VentasAnterior)
+
+Crecimiento ventas año % =
+VAR VentasActual = [Ventas]
+VAR VentasAnterior =
+    CALCULATE(
+        [Ventas],
+        SAMEPERIODLASTYEAR(Calendario[Date])
+    )
+RETURN
+    DIVIDE(VentasActual - VentasAnterior, VentasAnterior)
+
+-- ------------------------------------------------------------
+-- ORIGEN DE DATOS: REAL VS SIMULADO
+-- ------------------------------------------------------------
+-- Requiere que Calendario cubra 2024-01-01 a 2026-12-31 y esté
+-- marcado como tabla de fechas. Así YTD/YoY comparan 3 años.
+
+Ventas reales =
+CALCULATE(
+    [Ventas],
+    vw_bi_pedidos[origen_datos] = "REAL"
+)
+
+Ventas simuladas =
+CALCULATE(
+    [Ventas],
+    vw_bi_pedidos[origen_datos] = "SIMULADO"
+)
+
+% Ventas simuladas = DIVIDE([Ventas simuladas], [Ventas])
+
+Pedidos simulados =
+CALCULATE(
+    [Pedidos],
+    vw_bi_pedidos[origen_datos] = "SIMULADO"
+)
+
+-- ------------------------------------------------------------
+-- PRODUCTOS
+-- ------------------------------------------------------------
+
+Top producto por unidades =
+VAR Ranking =
+    ADDCOLUMNS(
+        VALUES(vw_bi_detalle[nombre_producto]),
+        "@Unidades", [Unidades vendidas]
+    )
+VAR Maximo = MAXX(Ranking, [@Unidades])
+RETURN
+    CONCATENATEX(
+        FILTER(Ranking, [@Unidades] = Maximo),
+        vw_bi_detalle[nombre_producto],
+        ", "
+    )
+
+-- ------------------------------------------------------------
+-- MODELOS ML EXPORTADOS DESDE COLAB (ml_* / vw_bi_ml_*)
+-- ------------------------------------------------------------
+
+Modelos registrados = COUNTROWS(vw_bi_ml_modelos)
+
+MAE modelo ETA =
+CALCULATE(
+    MAX(vw_bi_ml_resumen[mae]),
+    vw_bi_ml_resumen[modelo_key] = "eta"
+)
+
+MAE modelo demanda =
+CALCULATE(
+    MAX(vw_bi_ml_resumen[mae]),
+    vw_bi_ml_resumen[modelo_key] = "demanda"
+)
+
+MAE modelo ventas =
+CALCULATE(
+    MAX(vw_bi_ml_resumen[mae]),
+    vw_bi_ml_resumen[modelo_key] = "ventas"
+)
+
+AUC churn =
+CALCULATE(
+    MAX(vw_bi_ml_resumen[auc]),
+    vw_bi_ml_resumen[modelo_key] = "churn"
+)
+
+AUC crédito aprobado =
+CALCULATE(
+    MAX(vw_bi_ml_resumen[auc]),
+    vw_bi_ml_resumen[modelo_key] = "credito_aprobado"
+)
+
+AUC crédito mora =
+CALCULATE(
+    MAX(vw_bi_ml_resumen[auc]),
+    vw_bi_ml_resumen[modelo_key] = "credito_mora"
+)
+
+Mejora MAE ETA % (Excel) =
+CALCULATE(
+    MAX(vw_bi_ml_resumen[mejora_mae_porcentaje]),
+    vw_bi_ml_resumen[modelo_key] = "eta"
+) / 100
+
+Modelos con AUC > 0.80 =
+COUNTROWS(
+    FILTER(
+        vw_bi_ml_resumen,
+        vw_bi_ml_resumen[auc] > 0.80
+    )
+)
+
+Importancia máxima =
+MAXX(
+    vw_bi_ml_importancias,
+    vw_bi_ml_importancias[importancia]
+)
+
+Variable más importante =
+VAR Maximo = MAX(vw_bi_ml_importancias[importancia])
+RETURN
+    CONCATENATEX(
+        FILTER(
+            vw_bi_ml_importancias,
+            vw_bi_ml_importancias[importancia] = Maximo
+        ),
+        vw_bi_ml_importancias[feature],
+        ", "
+    )
+
+-- ------------------------------------------------------------
+-- FORMATO SUGERIDO
+-- ------------------------------------------------------------
+-- Ventas, Ticket, Ventas QR, Ventas Efectivo → moneda S/
+-- % Pagos QR, % Delivery, MAE, % dentro del intervalo,
+-- Cumplimiento ETA, Crecimiento ventas % → porcentaje
+-- Tiempo promedio, ETA promedio, MAE ETA, Error promedio → 1 decimal
+-- Producción esperada, mínimos, máximos, preparados, vendidos y merma → entero
+-- % Merma y % Franjas dentro del rango → porcentaje

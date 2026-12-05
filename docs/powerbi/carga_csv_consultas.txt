@@ -1,0 +1,28 @@
+CROCANTI CHICKEN · consultas que consumen _CrocantiBase
+=====================================================================
+Requisito: la consulta  _CrocantiBase  ya existe (ver powerbi/carga_csv.pq)
+y tiene "Habilitar carga" DESACTIVADO.
+
+Para cada tabla:
+  1. Inicio -> Obtener datos -> Consulta en blanco  (una por tabla)
+  2. Inicio -> Editor avanzado -> borra lo que aparece y pega UNA línea
+  3. Renombra la consulta con el nombre indicado (F2)
+  4. Deja "Habilitar carga" ACTIVADO en estas once
+
+Nombre de consulta      Linea a pegar en el Editor avanzado
+---------------------------------------------------------------------
+vw_bi_pedidos           _CrocantiBase[vw_bi_pedidos]
+vw_bi_detalle           _CrocantiBase[vw_bi_detalle]
+vw_bi_productos         _CrocantiBase[vw_bi_productos]
+vw_bi_repartidores      _CrocantiBase[vw_bi_repartidores]
+vw_bi_ventas_diarias    _CrocantiBase[vw_bi_ventas_diarias]
+vw_bi_eta               _CrocantiBase[vw_bi_eta]
+vw_bi_produccion        _CrocantiBase[vw_bi_produccion]
+vw_bi_ml_modelos        _CrocantiBase[vw_bi_ml_modelos]
+vw_bi_ml_metricas       _CrocantiBase[vw_bi_ml_metricas]
+vw_bi_ml_importancias   _CrocantiBase[vw_bi_ml_importancias]
+vw_bi_ml_resumen        _CrocantiBase[vw_bi_ml_resumen]
+
+Al final: Inicio -> Cerrar y aplicar.
+En el panel Datos deben verse las 11 tablas con sus tipos (fecha con icono
+de calendario, montos como 1,2) y ninguna columna ABC123.
