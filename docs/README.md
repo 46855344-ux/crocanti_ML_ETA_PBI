@@ -44,7 +44,7 @@ del código de la API.
 - Las contraseñas demo y los códigos de invitación no se publican en este
   repositorio; se comparten por el canal privado del equipo.
 - El `.pbix` y el Excel contienen datos sintéticos, no información personal.
-- Las capturas de las páginas de Power BI se agregan en `powerbi/capturas/`
-  cuando estén listas.
+- Las capturas de Power BI están en `docs/powerbi/capturas/`: 6 PNG generados
+  desde el PDF. Falta `03_delivery.png` porque esa página no está en el PDF.
 - Los datos de 3 años son sintéticos y están marcados con
   `origen_datos = 'SIMULADO'` en la rama `historico` de Neon.

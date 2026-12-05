@@ -18,7 +18,7 @@ visual y práctica.
 | GitHub | 2 | ✅ | 4 repos con README, commits y push; sin claves. |
 | Demo | 3 | ⚠️ | Ciclo completo probado contra Render. Falta ensayar en celular. |
 | Explicación técnica | 3 | ⚠️ | Guion en `GUION_DEMO.md`; falta practicarlo. |
-| Opcional ML + Power BI | +2 | ✅/⚠️ | 3 años en la rama `historico`; Power BI y Colab ya conectados y comparados. Falta guardar `.pbix` y capturas. |
+| Opcional ML + Power BI | +2 | ✅/⚠️ | 3 años en la rama `historico`; Power BI y Colab conectados; `.pbix` y 5 capturas subidos. Falta `03_delivery.png`. |
 
 ---
 
@@ -77,16 +77,12 @@ origen** y actualizar. En Colab, cambiar el `host` y volver a ejecutar.
 
 ### 3.2 Evidencia de Power BI
 
-- Guardar `E:\PowerBI\crocanti_operaciones.pbix`.
-- Guardar las 6 capturas en `E:\PowerBI\capturas\`.
-- Copiar a la carpeta del proyecto:
-
-```powershell
-Copy-Item E:\PowerBI\crocanti_operaciones.pbix C:\Users\USER\Desktop\CONEXION_NEON\powerbi\ -Force
-Copy-Item E:\PowerBI\capturas\*.png C:\Users\USER\Desktop\CONEXION_NEON\powerbi\capturas\ -Force
-```
-
-- Agregar las capturas a `EVIDENCIAS.md`.
+- El `.pbix` ya está en `E:\PowerBI` y en `docs/powerbi/`.
+- Las capturas se generaron desde el PDF: `01_resumen`, `02_productos`,
+  `04_eta`, `05_produccion`, `06_modelos_ml` y `07_prophet`.
+- Falta `03_delivery.png` porque la página Delivery no está en el PDF.
+- Las capturas disponibles ya están en `powerbi/capturas/`,
+  `docs/powerbi/capturas/` y enlazadas en `EVIDENCIAS.md`.
 
 ### 3.3 Ensayo de la demo
 
@@ -111,9 +107,9 @@ Copy-Item E:\PowerBI\capturas\*.png C:\Users\USER\Desktop\CONEXION_NEON\powerbi\
 - [x] Tests Android en verde.
 - [x] `COMPILAR_DEMO.cmd` y `DEMO_ANDROID_STUDIO.md`.
 - [x] Power BI/Colab apuntando a la rama `historico` y comparados.
-- [ ] `.pbix` guardado y copiado al proyecto.
-- [ ] 6 capturas en `powerbi/capturas/`.
-- [ ] Capturas agregadas a `EVIDENCIAS.md`.
+- [x] `.pbix` guardado, copiado al proyecto y subido a `docs/powerbi/`.
+- [x] 5 de 6 capturas en `powerbi/capturas/` (falta `03_delivery.png`).
+- [x] Capturas agregadas a `EVIDENCIAS.md`.
 - [ ] Demo ensayada en celular/emulador.
 - [ ] Archivos subidos a Drive.
 
