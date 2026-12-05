@@ -85,9 +85,9 @@ Con el backend corriendo y el emulador encendido (o el teléfono desbloqueado po
 
 | App | Paquete | Cómo sincroniza |
 | --- | --- | --- |
-| ADMIN | `com.example.crocanti_chiken_s5` | Cada 20 s mientras está visible, WorkManager cada 15 min y botón manual. Inicia sesión con `admin@crocanti.com` / `admin123`. |
+| ADMIN | `com.example.crocanti_chiken_s5` | Cada 20 s mientras está visible, WorkManager cada 15 min y botón manual. Inicia sesión con `admin@crocanti.com` / `***`. |
 | CLIENTE | `com.example.crocanti_chiken_s5.cliente` | Cada 5 s mientras está visible, WorkManager cada 15 min y pantalla **Sincronización** con botón manual. |
-| REPARTIDOR | `com.example.crocanti_chiken_s5.repartidor` | Inicia sesión con `repartidor@crocanti.pe` / `repartidor123`; luego sincroniza desde su panel. |
+| REPARTIDOR | `com.example.crocanti_chiken_s5.repartidor` | Inicia sesión con `repartidor@crocanti.pe` / `***`; luego sincroniza desde su panel. |
 
 Abre cada app y déjala en primer plano unos segundos. En ADMIN y CLIENTE puedes entrar a **Sincronización** para ver pendientes, errores y la última fecha.
 
@@ -103,7 +103,7 @@ Abre cada app y déjala en primer plano unos segundos. En ADMIN y CLIENTE puedes
    ```
 
    O ejecuta `REPARAR_CONEXION.cmd` desde la raíz del proyecto.
-3. Si ADMIN muestra `Error HTTP 401` en la cola, cierra sesión y vuelve a entrar con `admin@crocanti.com` / `admin123`. Si el JWT expiró, se debe iniciar sesión de nuevo; la contraseña ya no se guarda en texto plano.
+3. Si ADMIN muestra `Error HTTP 401` en la cola, cierra sesión y vuelve a entrar con `admin@crocanti.com` / `***`. Si el JWT expiró, se debe iniciar sesión de nuevo; la contraseña ya no se guarda en texto plano.
 4. Si en ADMIN no aparece el repartidor para asignar, espera unos 20 s o pulsa el botón de actualizar; la lista se refresca automáticamente después del login.
 
 ---
@@ -182,9 +182,9 @@ La app ADMIN adapta sus tarjetas y el backend valida los permisos:
 
 | Rol | Usuario | Clave | Puede hacer |
 | --- | --- | --- | --- |
-| Dueño / administrador | `admin@crocanti.com` | `admin123` | Todo: productos, promociones, pedidos, producción, caja, crédito, tablero y sincronización. |
-| Cajero | `cajero@crocanti.com` | `cajero123` | Ver pedidos, asignar repartidor y hacer el cierre de caja. |
-| Cocina | `cocina@crocanti.com` | `cocina123` | Ver comandas, cambiar estados y consultar la producción sugerida. |
+| Dueño / administrador | `admin@crocanti.com` | `***` | Todo: productos, promociones, pedidos, producción, caja, crédito, tablero y sincronización. |
+| Cajero | `cajero@crocanti.com` | `***` | Ver pedidos, asignar repartidor y hacer el cierre de caja. |
+| Cocina | `cocina@crocanti.com` | `***` | Ver comandas, cambiar estados y consultar la producción sugerida. |
 
 Para recrear estos usuarios demo en otra base de datos:
 

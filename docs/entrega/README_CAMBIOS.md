@@ -410,9 +410,9 @@ Se implementaron los siguientes módulos:
 
 ### 4.3 Cuentas demo
 
-- Dueño / administrador: `admin@crocanti.com` / `admin123`.
-- Cajero: `cajero@crocanti.com` / `cajero123`.
-- Cocina: `cocina@crocanti.com` / `cocina123`.
+- Dueño / administrador: `admin@crocanti.com` / `***`.
+- Cajero: `cajero@crocanti.com` / `***`.
+- Cocina: `cocina@crocanti.com` / `***`.
 
 ---
 
@@ -461,7 +461,7 @@ BANCO-ANDINO|referencia|monto|numero_orden
 
 ### 5.3 Cuenta demo
 
-- Cliente: `ronald@crocanti.com` / `123456`.
+- Cliente: `ronald@crocanti.com` / `***`.
 - También existe `ronald@cliente.com` con contraseña definida en Neon.
 
 ---
@@ -503,7 +503,7 @@ La cámara usa `FileProvider` y guarda el archivo temporal en `cache/evidencias/
 
 ### 6.3 Cuenta demo
 
-- Repartidor: `repartidor@crocanti.pe` / `repartidor123`.
+- Repartidor: `repartidor@crocanti.pe` / `***`.
 
 ---
 

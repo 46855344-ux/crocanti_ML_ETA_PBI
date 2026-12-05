@@ -41,6 +41,9 @@ del código de la API.
   relativos a `CLIENTE/`, `ADMIN/`, `REPARTIDOR/` o `powerbi/` apuntan al
   proyecto completo, no a este repositorio.
 - No se incluyen `.env`, `local.properties`, keystores ni claves.
+- Las contraseñas demo y los códigos de invitación no se publican en este
+  repositorio; se comparten por el canal privado del equipo.
+- El `.pbix` y el Excel contienen datos sintéticos, no información personal.
 - Las capturas de las páginas de Power BI se agregan en `powerbi/capturas/`
   cuando estén listas.
 - Los datos de 3 años son sintéticos y están marcados con

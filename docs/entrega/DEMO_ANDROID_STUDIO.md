@@ -94,11 +94,11 @@ arranca el `Pixel_9`, o conecta el celular por USB.
 
 | Rol | Correo | Clave |
 | --- | --- | --- |
-| Administrador / Dueño | `admin@crocanti.com` | `admin123` |
-| Cajero | `cajero@crocanti.com` | `cajero123` |
-| Cocina / Empleado | `cocina@crocanti.com` | `cocina123` |
-| Repartidor | `repartidor@crocanti.pe` | `repartidor123` |
-| Cliente | `ronald@crocanti.com` | `123456` |
+| Administrador / Dueño | `admin@crocanti.com` | `***` |
+| Cajero | `cajero@crocanti.com` | `***` |
+| Cocina / Empleado | `cocina@crocanti.com` | `***` |
+| Repartidor | `repartidor@crocanti.pe` | `***` |
+| Cliente | `ronald@crocanti.com` | `***` |
 
 O registra un cliente nuevo desde la app.
 

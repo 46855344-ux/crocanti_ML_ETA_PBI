@@ -282,13 +282,13 @@ conectarlo por USB una vez para ejecutar `adb tcpip 5555`.
 
 | Rol | Correo | Clave |
 | --- | --- | --- |
-| Dueño | `admin@crocanti.com` | `admin123` |
-| Cajero | `cajero@crocanti.com` | `cajero123` |
-| Cocina | `cocina@crocanti.com` | `cocina123` |
-| Cliente | `ronald@crocanti.com` | `123456` |
-| Repartidor | `repartidor@crocanti.pe` | `repartidor123` |
+| Dueño | `admin@crocanti.com` | `***` |
+| Cajero | `cajero@crocanti.com` | `***` |
+| Cocina | `cocina@crocanti.com` | `***` |
+| Cliente | `ronald@crocanti.com` | `***` |
+| Repartidor | `repartidor@crocanti.pe` | `***` |
 
-Códigos de invitación: `CROCANTI-ADMIN` y `CROCANTI-REPARTIDOR`.
+Códigos de invitación: (definido en .env) y (definido en .env).
 
 ---
 

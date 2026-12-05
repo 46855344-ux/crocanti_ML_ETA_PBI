@@ -119,8 +119,8 @@ DATABASE_URL=postgresql://usuario:clave@ep-xxxx.us-east-2.aws.neon.tech/neondb?s
 PORT=3000
 JWT_SECRET=una-cadena-larga-y-aleatoria
 JWT_EXPIRA=30d
-ADMIN_INVITE_CODE=CROCANTI-ADMIN
-REPARTIDOR_INVITE_CODE=CROCANTI-REPARTIDOR
+ADMIN_INVITE_CODE=***
+REPARTIDOR_INVITE_CODE=***
 COMITE_CREDITO_TOKEN=CROCANTI-COMITE
 
 # Object Storage para las fotos de entrega (opcional; si falta, se usa uploads/)
@@ -636,17 +636,17 @@ Las reglas probadas viven en código puro (`util/`) y son usadas por las pantall
 
 | Perfil | Correo | Contraseña |
 | --- | --- | --- |
-| Administrador / Dueño | `admin@crocanti.com` | `admin123` *(demo, cámbiala antes de publicar)* |
-| Cajero | `cajero@crocanti.com` | `cajero123` |
-| Cocina | `cocina@crocanti.com` | `cocina123` |
-| Cliente (pruebas) | `ronald@crocanti.com` | `123456` |
+| Administrador / Dueño | `admin@crocanti.com` | `***` *(demo, cámbiala antes de publicar)* |
+| Cajero | `cajero@crocanti.com` | `***` |
+| Cocina | `cocina@crocanti.com` | `***` |
+| Cliente (pruebas) | `ronald@crocanti.com` | `***` |
 | Cliente (histórico) | `ronald@cliente.com` | *(definida en Neon)* |
-| Repartidor | `repartidor@crocanti.pe` | `repartidor123` |
+| Repartidor | `repartidor@crocanti.pe` | `***` |
 
 Códigos de invitación por defecto:
 
-- Admin: `CROCANTI-ADMIN`
-- Repartidor: `CROCANTI-REPARTIDOR`
+- Admin: (definido en .env)
+- Repartidor: (definido en .env)
 
 > Cámbialos en `.env` antes de publicar el sistema.
 
@@ -658,7 +658,7 @@ Códigos de invitación por defecto:
 2. Explora el catálogo, arma el carrito y elige recojo o delivery. Para delivery debe elegir una dirección guardada o marcar el punto en el mapa; si está a más de 5 km, solo se ofrece recojo.
 3. Confirma el pedido; si no hay red queda en Room y se sincroniza después. Mientras el pedido no esté `LISTO`, el cliente puede cancelarlo desde la pantalla de seguimiento.
 4. ADMIN recibe el pedido, lo pasa a cocina, lo marca listo y asigna salidas de hasta 3 pedidos cercanos a un repartidor disponible.
-5. Un nuevo repartidor puede crear su cuenta desde la app REPARTIDOR con el código `CROCANTI-REPARTIDOR`; el backend crea su usuario y su perfil operativo.
+5. Un nuevo repartidor puede crear su cuenta desde la app REPARTIDOR con el código (definido en .env); el backend crea su usuario y su perfil operativo.
 6. REPARTIDOR activa turno, ve sus pedidos, marca `EN_CAMINO`, registra ubicación y sube foto de entrega.
 7. El cobro se realiza en efectivo o con **pago QR** (generación y verificación del abono en el núcleo del banco).
 8. El cliente puede escanear el QR de cobro desde el seguimiento del pedido; el pedido solo pasa a pagado cuando la API confirma el abono del Banco Andino.

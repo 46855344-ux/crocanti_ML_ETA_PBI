@@ -691,7 +691,7 @@ Content-Type: application/json
 
 {
   "correo": "admin@crocanti.com",
-  "clave": "admin123"
+  "clave": "***"
 }
 ```
 
@@ -1386,13 +1386,13 @@ el CRM están documentados con capturas y logs en [`EVIDENCIAS.md`](EVIDENCIAS.m
 
 | Perfil | Correo | Contraseña |
 | --- | --- | --- |
-| Dueño | `admin@crocanti.com` | `admin123` |
-| Cajero | `cajero@crocanti.com` | `cajero123` |
-| Cocina | `cocina@crocanti.com` | `cocina123` |
-| Cliente | `ronald@crocanti.com` | `123456` |
-| Repartidor | `repartidor@crocanti.pe` | `repartidor123` |
+| Dueño | `admin@crocanti.com` | `***` |
+| Cajero | `cajero@crocanti.com` | `***` |
+| Cocina | `cocina@crocanti.com` | `***` |
+| Cliente | `ronald@crocanti.com` | `***` |
+| Repartidor | `repartidor@crocanti.pe` | `***` |
 
-Códigos de invitación por defecto: `CROCANTI-ADMIN` y `CROCANTI-REPARTIDOR`.
+Códigos de invitación por defecto: (definido en .env) y (definido en .env).
 Cambiarlos en `.env` antes de publicar.
 
 ### 15.2 Estado de la base al 04/12/2026
